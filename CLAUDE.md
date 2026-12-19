@@ -122,18 +122,28 @@ Per agent: gather choice, offer posted, accept bit, houses. Per executed trade: 
 - **Autarky:** never trades; gather the resource you hold less of; on ties gather your advantaged resource (wood on ties when $\kappa=0$). Wood specialist settles into a W, S, S cycle.
 - **Specialize + trade:** gather your advantaged resource. Wood specialist posts offer 1 (1W→1S) whenever wood − stone ≥ 2 after building; stone specialist always accepts. (The surplus condition matters: at $\kappa=0$ an always-offer rule gives away wood the proposer needs.)
 
+Implementation decisions (agreed; build against these):
+- **Scripted baselines read true env state**, including `env.wood_spec`, not the observation. At $\kappa=0$ the obs cannot reveal roles (both prods are (1, 1)), so roles are nominal there; trade **direction at $\kappa=0$ is meaningless and is not reported**.
+- **Autarky** decides using **start-of-step inventory** (what the agent holds after the previous step's build).
+- **Specialize + trade, projection rule:** "after building" means the **projected end of the current step**. Take start-of-step inventory, add this step's gather, apply the agent's own pending offer (assuming the partner accepts and it is affordable), then build. Offer 1 is posted iff projected wood − stone ≥ 2. This is what gives 39 houses (start-of-step checking gives 38). The baseline is the efficiency ceiling, so it should be the best achievable.
+- **Stone specialist** sends `accept = 1` on **every** step (even when nothing is pending) and never posts offers. Wood specialist sends `accept = 0` and only ever posts offer 1 or 0.
+- Building a house consumes 1 wood + 1 stone. `info["houses"]` is cumulative.
+
 ## Step 0 tests (`tests/test_env.py`), $T = 40$
 | check | expected |
 |---|---|
 | $\kappa=1$ autarky houses/agent | 26 (theory 26.7) |
 | $\kappa=1$ specialize + trade houses/agent | 39 (theory 40; one step lost to offer delay) |
 | $\kappa=0$ autarky vs specialize + trade | ≈ equal (20 vs 19): no gains from trade |
-| random | well below autarky |
+| random (uniform over 44 actions) | well below specialize + trade (≈27 vs 39) |
+| random gather, no trading | below autarky (20 vs 26) |
 | every executed trade | conserves total wood and total stone |
 | unaffordable offer | no-op |
 | roles | randomized across episodes; obs reflects own role |
 
 Baselines will match theory within a step or two, not exactly (integer gathering, offer delay).
+
+**Finding (Step 0):** at $\kappa=1$ fully random play scores ≈27 houses/agent, about the same as autarky (26), *not* well below it. Random agents complete ~7 accidental trades per episode (a random offer is accepted half the time), and because each agent accumulates its own advantaged resource, random swaps often deliver the input the partner lacks. Random gathering with trading disabled scores 20. So beating random is a weak bar; see Step 2 and the random reference lines in Evaluation/Figures.
 
 ---
 
@@ -143,7 +153,7 @@ Baselines will match theory within a step or two, not exactly (integer gathering
 - **Self-play, shared network per algorithm:** both agents use one network; each feeds its own observation; both agents' transitions train it.
 - Network: small MLP (2 × 64, tanh). Same **environment-step budget** for all algorithms (start at 500k).
 - **Step 1:** PPO at $\kappa=1,\ \lambda=0$ must learn to specialize and trade before anything else. Fallbacks if not: $\kappa=2$, fewer offers (1:1 only), larger entropy bonus. **No reward shaping for trading.**
-- **Step 2:** REINFORCE and DQN at $\lambda=0$; each must at least beat random.
+- **Step 2:** REINFORCE and DQN at $\lambda=0$; each must **clearly beat autarky (26 houses/agent)**, not just random (random already ≈ autarky).
 
 ### Sweep (`scripts/train.py`, `scripts/sweep.slurm`)
 - `train.py --algo {ppo,reinforce,dqn} --kappa K --lam L --seed S`
@@ -164,10 +174,12 @@ Freeze the network and play 1,000 episodes. Save raw per-step logs, then compute
 
 Report mean ± std across seeds.
 
+Also evaluate the **random baseline** (1,000 episodes per $\lambda$/$\kappa$) for trade frequency, price-class mix, and direction share. Random agents already trade ~7 times per episode, so these are the reference levels that learned trading must be compared against.
+
 ### Figures (`scripts/plot.py`)
 1. Learning curves at $\lambda=0$, one line per algorithm.
-2. Trade frequency vs $\lambda$, one line per algorithm.
-3. **Staircase plot (headline):** frequency of each price class vs $\lambda$, vertical lines at 0.25, 0.5, 1.
+2. Trade frequency vs $\lambda$, one line per algorithm, plus a reference line for random.
+3. **Staircase plot (headline):** frequency of each price class vs $\lambda$, vertical lines at 0.25, 0.5, 1; random's price-class mix shown as reference lines. Report random's direction share (with vs against comparative advantage) alongside the learned agents'.
 4. Efficiency vs $\lambda$, horizontal reference lines for autarky and specialize + trade.
 
 ### Extras (only if time)
