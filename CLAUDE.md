@@ -190,10 +190,3 @@ results/     (gitignored)
 2. PPO + REINFORCE (`ppo.py`, `reinforce.py`, `networks.py`)
 3. DQN + cluster (`dqn.py`, `sweep.slurm`)
 4. Theory + evaluation + plots (`evaluate.py`, `plot.py`, supplement derivations)
-
-## Timeline
-- Fri night: env + baselines + tests; cluster test job; derivations drafted
-- Sat ~2pm: go/no-go on PPO trading at $\lambda = 0$
-- Sat night: launch full sweep + control on cluster
-- Sun: evaluation, figures, extras; **freeze figures Sun night**
-- Mon: students write the 3-page section; submit by ~3pm
