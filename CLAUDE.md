@@ -1,7 +1,5 @@
 # CARL — Collaborative Agent Reinforcement Learning
 
-Yale Intermediate ML final project. Due **Mon Dec 21, 5:30pm** (Gradescope, single PDF).
-
 ## Project in one sentence
 Two agents with comparative advantage gather wood/stone, trade, and auto-build houses. A single parameter $\lambda$ dials incentives from cooperative to zero-sum. We derive a closed-form prediction for which trades survive at each $\lambda$, then test which RL paradigm (DQN, REINFORCE, PPO) actually finds that behavior.
 
