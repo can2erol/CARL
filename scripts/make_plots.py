@@ -37,7 +37,7 @@ ALGO_COLORS = {
     "dqn": "#009E73",           # Bluish-Green
 }
 ALGO_LABELS = {
-    "ppo_factored": "Factored PPO (17 logits)",
+    "ppo_factored": "Factored PPO",
     "ppo": "PPO",
     "reinforce": "REINFORCE",
     "dqn": "Double DQN",
@@ -581,7 +581,7 @@ def plot_fig5_unrestricted_bargaining(runs: list[dict], baselines: dict, fig_dir
                 zorder=4,
             )
         if xs:
-            lbl = "Flat PPO (204 logits)" if algo == "ppo" else ALGO_LABELS[algo]
+            lbl = "Flat PPO" if algo == "ppo" else ALGO_LABELS[algo]
             ax0.plot(xs, meds, color=color, lw=2.1, marker="o", ms=3.8, label=lbl)
             ax0.plot(xs, means, color=color, lw=1.0, ls=":", alpha=0.8)
             ax0.fill_between(xs, q25s, q75s, color=color, alpha=0.14)
@@ -589,11 +589,11 @@ def plot_fig5_unrestricted_bargaining(runs: list[dict], baselines: dict, fig_dir
     ax0.axhline(1.0, color="#222222", ls="--", lw=1.1, label="Oracle 1:1 (1.00)")
     ax0.axhline(aut_eff, color="#666666", ls="-.", lw=1.1, label=f"Autarky ({aut_eff:.2f})")
     ax0.axhline(rand_eff, color="#999999", ls=":", lw=1.1, label=f"Masked Random ({rand_eff:.2f})")
-    ax0.set_title("(a) Free-Form Bargaining Efficiency (204 Actions)")
+    ax0.set_title("(a) Unrestricted Bargaining Efficiency vs. $\\lambda$")
     ax0.set_xlabel("Competitive Incentive $\\lambda$")
     ax0.set_ylabel("Market Efficiency (Houses / Oracle)")
     ax0.set_ylim(0.48, 1.05)
-    ax0.legend(loc="lower left", fontsize=7.3, frameon=True, framealpha=0.92)
+    ax0.legend(loc="lower left", fontsize=7.5, frameon=True, framealpha=0.92)
 
     # Panel (b): The Emergent Ricardian Price Funnel (log2(p) vs lambda)
     ax1 = axes[1]
@@ -679,17 +679,17 @@ def plot_fig5_unrestricted_bargaining(runs: list[dict], baselines: dict, fig_dir
         med = np.median(curves, axis=0)
         q25 = np.percentile(curves, 25, axis=0)
         q75 = np.percentile(curves, 75, axis=0)
-        lbl = "Flat PPO (204)" if algo == "ppo" else ALGO_LABELS[algo]
+        lbl = "Flat PPO" if algo == "ppo" else ALGO_LABELS[algo]
         ax2.plot(steps, med, color=ALGO_COLORS[algo], lw=2.1, label=lbl)
         ax2.fill_between(steps, q25, q75, color=ALGO_COLORS[algo], alpha=0.15)
 
     ax2.axhline(1.0, color="#222222", ls="--", lw=1.1)
     ax2.axhline(aut_eff, color="#666666", ls="-.", lw=1.1)
-    ax2.set_title("(c) 204-Action Sample Efficiency ($\\lambda = 0$)")
+    ax2.set_title("(c) Unrestricted Learning Curves ($\\lambda = 0$)")
     ax2.set_xlabel("Environment Steps ($\\times 10^3$)")
     ax2.set_ylabel("Market Efficiency")
     ax2.set_ylim(0.48, 1.05)
-    ax2.legend(loc="lower right", fontsize=7.4, frameon=True, framealpha=0.92)
+    ax2.legend(loc="lower right", fontsize=7.6, frameon=True, framealpha=0.92)
 
     fig.tight_layout()
     save_fig(fig, fig_dir, "fig5_unrestricted_bargaining")
