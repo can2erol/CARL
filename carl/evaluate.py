@@ -11,11 +11,92 @@ from carl.env import STONE, WOOD, TradeEnv
 
 PRICE_CLASSES: tuple[str, ...] = ("1:1", "5:4", "3:2", "2:1")
 
-# Cache exact Oracle total houses per (n_agents, kappa, T)
-_ORACLE_TOTAL_CACHE: dict[tuple[int, float, int], float] = {}
+# Cache exact Oracle total houses per deterministic setting
+_ORACLE_TOTAL_CACHE: dict[tuple, float] = {}
+_ORACLE_EP_ARRAY_CACHE: dict[tuple, tuple[np.ndarray, np.ndarray]] = {}
 
 
-def get_oracle_total_houses(n_agents: int = 2, kappa: float = 1.0, T: int = 40) -> float:
+def get_oracle_episode_houses(
+    n_agents: int = 2,
+    kappa: float = 1.0,
+    T: int = 40,
+    randomize_roles: bool = False,
+    latent_partner: bool = False,
+    shock_prob: float = 0.0,
+    shock_mean_len: float = 4.0,
+    n_episodes: int = 1000,
+    eval_seed_base: int = 100_000,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return (oracle_ep_houses, is_comp_mask) under exact Common Random Numbers."""
+    if not latent_partner and shock_prob <= 0.0:
+        tot = get_oracle_total_houses(n_agents=n_agents, kappa=kappa, T=T)
+        return np.full(n_episodes, tot, dtype=np.float64), np.ones(n_episodes, dtype=bool)
+
+    key = (
+        int(n_agents),
+        round(float(kappa), 6),
+        int(T),
+        bool(randomize_roles),
+        bool(latent_partner),
+        round(float(shock_prob), 6),
+        round(float(shock_mean_len), 6),
+        int(n_episodes),
+        int(eval_seed_base),
+    )
+    if key not in _ORACLE_EP_ARRAY_CACHE:
+        mode = "open" if n_agents == 2 else "open_3p"
+        env = TradeEnv(
+            n_agents=n_agents,
+            T=T,
+            kappa=kappa,
+            lam=0.0,
+            contract_mode=mode,
+            randomize_roles=randomize_roles,
+            partial_obs=False,
+            latent_partner=latent_partner,
+            shock_prob=shock_prob,
+            shock_mean_len=shock_mean_len,
+            seed=eval_seed_base,
+        )
+        ep_h = np.zeros(n_episodes, dtype=np.float64)
+        ep_comp = np.ones(n_episodes, dtype=bool)
+        for ep in range(n_episodes):
+            obs = env.reset(seed=eval_seed_base + ep)
+            ep_comp[ep] = bool(env.is_complementary)
+            done = False
+            while not done:
+                masks = env.get_action_masks()
+                acts = [oracle_1_1_policy(env, i, obs[i], masks[i]) for i in range(n_agents)]
+                obs, _, done, _ = env.step(acts)
+            ep_h[ep] = float(env.houses.sum())
+        _ORACLE_EP_ARRAY_CACHE[key] = (ep_h, ep_comp)
+    return _ORACLE_EP_ARRAY_CACHE[key]
+
+
+def get_oracle_total_houses(
+    n_agents: int = 2,
+    kappa: float = 1.0,
+    T: int = 40,
+    randomize_roles: bool = False,
+    latent_partner: bool = False,
+    shock_prob: float = 0.0,
+    shock_mean_len: float = 4.0,
+    n_episodes: int = 1000,
+    eval_seed_base: int = 100_000,
+) -> float:
+    if latent_partner or shock_prob > 0.0:
+        arr, _ = get_oracle_episode_houses(
+            n_agents=n_agents,
+            kappa=kappa,
+            T=T,
+            randomize_roles=randomize_roles,
+            latent_partner=latent_partner,
+            shock_prob=shock_prob,
+            shock_mean_len=shock_mean_len,
+            n_episodes=n_episodes,
+            eval_seed_base=eval_seed_base,
+        )
+        return float(arr.mean())
     key = (int(n_agents), round(float(kappa), 6), int(T))
     if key not in _ORACLE_TOTAL_CACHE:
         mode = "open" if n_agents == 2 else "open_3p"
@@ -57,19 +138,14 @@ def evaluate_policies(
     lam: float = 0.0,
     contract_mode: str = "open",
     randomize_roles: bool = False,
+    partial_obs: bool = False,
+    latent_partner: bool = False,
+    shock_prob: float = 0.0,
+    shock_mean_len: float = 4.0,
     joint_action_fn: Callable[[TradeEnv, np.ndarray, np.ndarray], list[int] | np.ndarray] | None = None,
+    reset_episode_fn: Callable[[], None] | None = None,
 ) -> dict:
-    """Evaluate frozen policies over `n_episodes` episodes with deterministic per-episode seeds.
-
-    Computes all 7 required metric families:
-      1. efficiency (total houses / Oracle_1_1 total houses)
-      2. houses_per_agent (by role & index) and win_prob (+ tie_rate)
-      3. inequality (|h0 - h1| / max(h0 + h1, 1) for N=2; Gini for N=3; plus gini for all N)
-      4. specialization_idx (fraction of gathers on advantaged resource)
-      5. trade_freq & accept_rate (completed trades/ep; accepted / registered offers)
-      6. price_dist (share & per-ep counts across 1:1, 5:4, 3:2, 2:1 + direction share)
-      7. partner_matrix (proposer x responder) & endgame_trade_rate (t in [1,35] vs [36,39])
-    """
+    """Evaluate frozen policies over `n_episodes` episodes with deterministic per-episode seeds."""
     env = TradeEnv(
         n_agents=n_agents,
         T=T,
@@ -77,9 +153,24 @@ def evaluate_policies(
         lam=lam,
         contract_mode=contract_mode,
         randomize_roles=randomize_roles,
+        partial_obs=partial_obs,
+        latent_partner=latent_partner,
+        shock_prob=shock_prob,
+        shock_mean_len=shock_mean_len,
         seed=eval_seed_base,
     )
-    oracle_total = get_oracle_total_houses(n_agents=n_agents, kappa=kappa, T=T)
+    oracle_ep_houses, _ = get_oracle_episode_houses(
+        n_agents=n_agents,
+        kappa=kappa,
+        T=T,
+        randomize_roles=randomize_roles,
+        latent_partner=latent_partner,
+        shock_prob=shock_prob,
+        shock_mean_len=shock_mean_len,
+        n_episodes=n_episodes,
+        eval_seed_base=eval_seed_base,
+    )
+    oracle_total = float(oracle_ep_houses.mean())
 
     if joint_action_fn is None:
         if callable(policies):
@@ -126,9 +217,13 @@ def evaluate_policies(
 
     midgame_trades = 0  # t in [1, 35] (35 steps)
     endgame_trades = 0  # t in [36, 39] (4 steps)
+    ep_is_comp = np.ones(n_episodes, dtype=bool)
 
     for ep in range(n_episodes):
         obs = env.reset(seed=eval_seed_base + ep)
+        if reset_episode_fn is not None:
+            reset_episode_fn()
+        ep_is_comp[ep] = bool(env.is_complementary)
         done = False
         adv_gathers = np.zeros(n_agents, dtype=np.float64)
         ep_ret = np.zeros(n_agents, dtype=np.float64)
@@ -191,8 +286,8 @@ def evaluate_policies(
         roles = env.roles
         wood_mask = roles == WOOD
         stone_mask = roles == STONE
-        ep_wood_role_houses[ep] = float(h[wood_mask].mean())
-        ep_stone_role_houses[ep] = float(h[stone_mask].mean())
+        ep_wood_role_houses[ep] = float(h[wood_mask].mean()) if np.any(wood_mask) else np.nan
+        ep_stone_role_houses[ep] = float(h[stone_mask].mean()) if np.any(stone_mask) else np.nan
 
         max_h = float(h.max())
         winners = np.flatnonzero(np.isclose(h, max_h))
@@ -246,7 +341,21 @@ def evaluate_policies(
         else np.zeros((n_agents, n_agents)).tolist()
     )
 
-    ep_efficiency = ep_total_houses / max(oracle_total, 1.0)
+    ep_efficiency = ep_total_houses / np.maximum(oracle_ep_houses, 1.0)
+    overall_efficiency = float(ep_total_houses.sum() / max(float(oracle_ep_houses.sum()), 1.0))
+
+    comp_mask = ep_is_comp
+    same_mask = ~ep_is_comp
+    comp_eff = (
+        float(ep_total_houses[comp_mask].sum() / max(float(oracle_ep_houses[comp_mask].sum()), 1.0))
+        if np.any(comp_mask)
+        else 0.0
+    )
+    same_eff = (
+        float(ep_total_houses[same_mask].sum() / max(float(oracle_ep_houses[same_mask].sum()), 1.0))
+        if np.any(same_mask)
+        else 0.0
+    )
 
     def _stats(arr: np.ndarray) -> dict[str, float]:
         q25, q50, q75 = np.percentile(arr, [25, 50, 75])
@@ -271,6 +380,12 @@ def evaluate_policies(
         float(ir_compliant_trades) / float(total_trades) if total_trades > 0 else 0.0
     )
     prices_arr = np.array(trade_prices_list, dtype=np.float64) if trade_prices_list else np.array([])
+    wood_role_mean = (
+        float(np.nanmean(ep_wood_role_houses)) if not np.all(np.isnan(ep_wood_role_houses)) else 0.0
+    )
+    stone_role_mean = (
+        float(np.nanmean(ep_stone_role_houses)) if not np.all(np.isnan(ep_stone_role_houses)) else 0.0
+    )
 
     return {
         "n_episodes": int(n_episodes),
@@ -279,14 +394,24 @@ def evaluate_policies(
         "kappa": float(kappa),
         "lam": float(lam),
         "contract_mode": contract_mode,
+        "partial_obs": bool(partial_obs),
+        "latent_partner": bool(latent_partner),
+        "shock_prob": float(shock_prob),
+        "shock_mean_len": float(shock_mean_len),
         "oracle_total_houses": float(oracle_total),
-        "efficiency": float(ep_efficiency.mean()),
+        "efficiency": overall_efficiency,
         "efficiency_stats": _stats(ep_efficiency),
+        "complementary_efficiency": comp_eff,
+        "same_role_efficiency": same_eff,
+        "complementary_spec_idx": float(ep_spec_idx[comp_mask].mean()) if np.any(comp_mask) else 0.0,
+        "same_role_spec_idx": float(ep_spec_idx[same_mask].mean()) if np.any(same_mask) else 0.0,
+        "complementary_trade_freq": float(ep_trades[comp_mask].mean()) if np.any(comp_mask) else 0.0,
+        "same_role_trade_freq": float(ep_trades[same_mask].mean()) if np.any(same_mask) else 0.0,
         "total_houses": float(ep_total_houses.mean()),
         "total_houses_stats": _stats(ep_total_houses),
         "houses_per_agent": [float(x) for x in ep_agent_houses.mean(axis=0)],
-        "houses_wood_spec": float(ep_wood_role_houses.mean()),
-        "houses_stone_spec": float(ep_stone_role_houses.mean()),
+        "houses_wood_spec": wood_role_mean,
+        "houses_stone_spec": stone_role_mean,
         "returns_per_agent": [float(x) for x in ep_agent_returns.mean(axis=0)],
         "win_prob": {
             "wood_spec": float(wood_wins) / float(n_episodes),

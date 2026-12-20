@@ -45,6 +45,15 @@ EXP2_LAMBDAS = [
 EXP3B_LAMBDAS = [0.0, 0.40, 0.85]
 EXP3C_LAMBDAS = [0.0, 0.5, 1.0]
 EXP4_LAMBDAS = [-1.00, -0.50, 0.00, 0.15, 0.25, 0.35, 0.50, 0.65, 0.80, 0.90, 1.00]
+EXP5A_SHOCKS = [0.00, 0.15, 0.25, 0.35, 0.45, 0.60]
+EXP5B_LAMBDAS_NONZERO = [-0.50, 0.25, 0.50, 0.75, 0.90, 1.00]  # (0.00 at p=0.35 is in exp5a)
+EXP5_ARCHS: list[tuple[str, bool, bool, int]] = [
+    # (algo_name, partial_obs, recurrent, history_k)
+    ("ppo_fullobs", False, False, 1),
+    ("ppo_gru", True, True, 1),
+    ("ppo_stack3", True, False, 3),
+    ("ppo_mlp", True, False, 1),
+]
 DEFAULT_SEEDS = [0, 1, 2, 3, 4]
 
 
@@ -52,7 +61,7 @@ DEFAULT_SEEDS = [0, 1, 2, 3, 4]
 class RunSpec:
     task_id: int
     exp: str
-    algo: str  # "ppo", "ppo_factored", "reinforce", "dqn"
+    algo: str  # "ppo", "ppo_factored", "ppo_fullobs", "ppo_gru", "ppo_stack3", "ppo_mlp", "reinforce", "dqn"
     n_agents: int
     contract_mode: str
     kappa: float
@@ -61,10 +70,20 @@ class RunSpec:
     seed: int
     total_steps: int = 500_000
     eval_episodes: int = 1_000
+    shock_prob: float = 0.0
+    partial_obs: bool = False
+    recurrent: bool = False
+    history_k: int = 1
+    randomize_roles: bool = False
 
     @property
     def run_id(self) -> str:
         mode_tag = "sh" if self.shared_network else "ind"
+        if self.exp.startswith("exp5"):
+            return (
+                f"{self.exp}_{self.algo}_n{self.n_agents}_{self.contract_mode}"
+                f"_k{self.kappa:.1f}_p{self.shock_prob:.2f}_l{self.lam:.2f}_{mode_tag}_s{self.seed}"
+            )
         return (
             f"{self.exp}_{self.algo}_n{self.n_agents}_{self.contract_mode}"
             f"_k{self.kappa:.1f}_l{self.lam:.2f}_{mode_tag}_s{self.seed}"
@@ -223,16 +242,68 @@ def build_experiment_matrix(
                 )
                 tid += 1
 
+    # Exp 5a: Epistemic POMDP Supply-Drought Stress Sweep (6 shocks x 4 archs x 5 seeds = 120 runs)
+    for algo_name, p_obs, rec, hk in EXP5_ARCHS:
+        for ps in EXP5A_SHOCKS:
+            for s in seeds:
+                specs.append(
+                    RunSpec(
+                        task_id=tid,
+                        exp="exp5a",
+                        algo=algo_name,
+                        n_agents=2,
+                        contract_mode="open",
+                        kappa=1.0,
+                        lam=0.0,
+                        shared_network=False,
+                        seed=s,
+                        total_steps=total_steps,
+                        eval_episodes=eval_episodes,
+                        shock_prob=ps,
+                        partial_obs=p_obs,
+                        recurrent=rec,
+                        history_k=hk,
+                        randomize_roles=True,
+                    )
+                )
+                tid += 1
+
+    # Exp 5b: Epistemic POMDP Competitive Rivalry Sweep at p_shock=0.35 (6 non-zero lambdas x 4 archs x 5 seeds = 120 runs)
+    for algo_name, p_obs, rec, hk in EXP5_ARCHS:
+        for lam in EXP5B_LAMBDAS_NONZERO:
+            for s in seeds:
+                specs.append(
+                    RunSpec(
+                        task_id=tid,
+                        exp="exp5b",
+                        algo=algo_name,
+                        n_agents=2,
+                        contract_mode="open",
+                        kappa=1.0,
+                        lam=lam,
+                        shared_network=False,
+                        seed=s,
+                        total_steps=total_steps,
+                        eval_episodes=eval_episodes,
+                        shock_prob=0.35,
+                        partial_obs=p_obs,
+                        recurrent=rec,
+                        history_k=hk,
+                        randomize_roles=True,
+                    )
+                )
+                tid += 1
+
     return specs
 
 
 def run_exp0_baselines(results_dir: Path, n_episodes: int = 1_000, overwrite: bool = False) -> dict:
-    """Evaluate scripted baselines (Random, Autarky, Oracle_1_1) across all modes including unrestricted_5."""
+    """Evaluate scripted baselines (Random, Autarky, Oracle_1_1) across all modes including POMDP shocks."""
     out_path = results_dir / "exp0_baselines.json"
     if out_path.exists() and not overwrite:
         with open(out_path) as f:
             existing = json.load(f)
-        if "2p_unrestricted_5_k1" in existing:
+        if "2p_unrestricted_5_k1" in existing and "2p_pomdp_shocks" in existing:
             return existing
 
     t0 = time.perf_counter()
@@ -389,6 +460,51 @@ def run_exp0_baselines(results_dir: Path, n_episodes: int = 1_000, overwrite: bo
         ),
     }
 
+    data["2p_pomdp_shocks"] = {}
+    for ps in EXP5A_SHOCKS:
+        ps_key = f"{ps:.2f}"
+        data["2p_pomdp_shocks"][ps_key] = {
+            "Random": evaluate_policies(
+                make_random_policy(seed=0),
+                n_episodes=n_episodes,
+                n_agents=2,
+                T=40,
+                kappa=1.0,
+                lam=0.0,
+                contract_mode="open",
+                randomize_roles=True,
+                partial_obs=True,
+                shock_prob=ps,
+                shock_mean_len=4.0,
+            ),
+            "Autarky": evaluate_policies(
+                autarky_policy,
+                n_episodes=n_episodes,
+                n_agents=2,
+                T=40,
+                kappa=1.0,
+                lam=0.0,
+                contract_mode="open",
+                randomize_roles=True,
+                partial_obs=False,
+                shock_prob=ps,
+                shock_mean_len=4.0,
+            ),
+            "Oracle_1_1": evaluate_policies(
+                oracle_1_1_policy,
+                n_episodes=n_episodes,
+                n_agents=2,
+                T=40,
+                kappa=1.0,
+                lam=0.0,
+                contract_mode="open",
+                randomize_roles=True,
+                partial_obs=False,
+                shock_prob=ps,
+                shock_mean_len=4.0,
+            ),
+        }
+
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with open(out_path, "w") as f:
         json.dump(data, f, indent=2)
@@ -416,6 +532,7 @@ def execute_single_run(args: tuple[RunSpec, str, bool]) -> dict:
         and spec.contract_mode in ("open", "unrestricted_5")
         and spec.kappa == 1.0
         and abs(spec.lam) < 1e-9
+        and (not spec.exp.startswith("exp5") or abs(spec.shock_prob - 0.35) < 1e-9)
     )
     eval_interval = 20_000 if is_dense_curve_run else 100_000
     eval_curve_eps = 100 if is_dense_curve_run else 50
@@ -433,9 +550,20 @@ def execute_single_run(args: tuple[RunSpec, str, bool]) -> dict:
         eval_episodes_curve=eval_curve_eps,
     )
 
-    if spec.algo in ("ppo", "ppo_factored"):
+    if spec.algo in ("ppo", "ppo_factored", "ppo_fullobs", "ppo_gru", "ppo_stack3", "ppo_mlp"):
+        ppo_extra = {}
+        if spec.exp.startswith("exp5"):
+            ppo_extra = dict(
+                recurrent=spec.recurrent,
+                history_k=spec.history_k,
+                partial_obs=spec.partial_obs,
+                randomize_roles=spec.randomize_roles,
+                shock_prob=spec.shock_prob,
+                shock_mean_len=4.0,
+            )
         ckpt, curve = train_ppo(
             factored_policy=(spec.algo == "ppo_factored"),
+            **ppo_extra,
             **common_kwargs,
         )
         train_sec = time.perf_counter() - t0
@@ -476,7 +604,7 @@ def main() -> None:
         "--exp",
         type=str,
         default="all",
-        choices=["all", "exp0", "exp1", "exp2", "exp3a", "exp3b", "exp3c", "exp4"],
+        choices=["all", "exp0", "exp1", "exp2", "exp3a", "exp3b", "exp3c", "exp4", "exp5", "exp5a", "exp5b"],
     )
     parser.add_argument("--task-id", type=int, default=None, help="Run a single SLURM array task ID (0-indexed).")
     parser.add_argument("--workers", type=int, default=max(1, min(10, (mp.cpu_count() or 4) - 2)))
@@ -517,8 +645,14 @@ def main() -> None:
         if args.exp == "exp0":
             return
 
-    selected = [sp for sp in all_specs if args.exp == "all" or sp.exp == args.exp]
-    # Filter uncached first in LPT order (DQN -> PPO -> REINFORCE) so heavy uncached tasks start immediately
+    selected = [
+        sp
+        for sp in all_specs
+        if args.exp == "all"
+        or sp.exp == args.exp
+        or (args.exp == "exp5" and sp.exp.startswith("exp5"))
+    ]
+    # Filter uncached first in LPT order (DQN / GRU -> PPO -> REINFORCE) so heavy uncached tasks start immediately
     runs_root = args.results_dir / "runs"
 
     def _is_cached(sp: RunSpec) -> bool:
@@ -527,7 +661,16 @@ def main() -> None:
         rd = runs_root / sp.run_id
         return (rd / "summary.json").exists() and (rd / "checkpoint.pt").exists()
 
-    algo_priority = {"dqn": 0, "ppo": 1, "ppo_factored": 1, "reinforce": 2}
+    algo_priority = {
+        "dqn": 0,
+        "ppo_gru": 0,
+        "ppo": 1,
+        "ppo_factored": 1,
+        "ppo_stack3": 1,
+        "ppo_mlp": 1,
+        "ppo_fullobs": 1,
+        "reinforce": 2,
+    }
     ordered_specs = sorted(
         selected,
         key=lambda s: (1 if _is_cached(s) else 0, algo_priority.get(s.algo, 3), s.task_id),

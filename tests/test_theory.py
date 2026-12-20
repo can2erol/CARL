@@ -282,3 +282,148 @@ def test_unrestricted_5_env_and_factored_policy():
     mask = env.get_action_mask(0)
     sampled = net.sample_numpy(obs_next[0], mask, rng)
     assert bool(mask[sampled])
+
+
+def test_pomdp_no_leakage_and_markov_droughts():
+    """Verify POMDP obs/mask leak zero hidden partner state or own history, and Markov shocks match stationarity."""
+    from carl.env import OBS_DIM_POMDP_2P
+
+    env_a = TradeEnv(
+        n_agents=2,
+        T=40,
+        kappa=1.0,
+        lam=0.0,
+        contract_mode="open",
+        partial_obs=True,
+        latent_partner=True,
+        shock_prob=0.30,
+        shock_mean_len=4.0,
+        seed=0,
+    )
+    env_b = TradeEnv(
+        n_agents=2,
+        T=40,
+        kappa=1.0,
+        lam=0.0,
+        contract_mode="open",
+        partial_obs=True,
+        latent_partner=True,
+        shock_prob=0.30,
+        shock_mean_len=4.0,
+        seed=1,
+    )
+    env_a.reset(seed=0)
+    env_b.reset(seed=1)
+
+    # Force identical ego inventory for Agent 0, while flipping BOTH own role and hidden partner state
+    for e in (env_a, env_b):
+        e.t = 12
+        e.inv[0] = [2.0, 0.0]
+        e.pending[1] = 0
+
+    env_a.roles[0] = WOOD
+    env_a.prod[0] = [2.0, 1.0]
+    env_a.roles[1] = STONE
+    env_a.prod[1] = [1.0, 2.0]
+    env_a.inv[1] = [0.0, 7.0]
+    env_a.houses[:] = [11.0, 12.0]
+    env_a.pending[0] = 1  # pending 1W:1S
+
+    env_b.roles[0] = STONE
+    env_b.prod[0] = [1.0, 2.0]
+    env_b.roles[1] = WOOD
+    env_b.prod[1] = [2.0, 1.0]
+    env_b.inv[1] = [5.0, 0.0]
+    env_b.houses[:] = [3.0, 4.0]
+    env_b.pending[0] = 0  # no pending offer
+
+    obs_a = env_a._get_obs()
+    obs_b = env_b._get_obs()
+    assert obs_a.shape == (2, OBS_DIM_POMDP_2P)
+    assert np.allclose(obs_a[0], obs_b[0])
+    assert np.array_equal(env_a.get_action_mask(0), env_b.get_action_mask(0))
+
+    # Check stationary Markov drought rate (~0.30) and persistence across 400 episodes
+    shocks = []
+    run_lengths = []
+    for ep in range(400):
+        env_a.reset(seed=10_000 + ep)
+        s_mat = env_a._ep_shocks
+        shocks.append(s_mat.mean())
+        for col in range(2):
+            cur = 0
+            for val in s_mat[:, col]:
+                if val:
+                    cur += 1
+                elif cur > 0:
+                    run_lengths.append(cur)
+                    cur = 0
+            if cur > 0:
+                run_lengths.append(cur)
+    assert 0.27 <= float(np.mean(shocks)) <= 0.33
+    assert float(np.mean(run_lengths)) > 2.8
+
+    # Check regime-aware Full-Info Oracle achieves efficiency=1.0 (80 complementary, 52 same-role) at shock=0
+    res_orc = evaluate_policies(
+        oracle_1_1_policy,
+        n_episodes=200,
+        n_agents=2,
+        T=40,
+        kappa=1.0,
+        lam=0.0,
+        contract_mode="open",
+        partial_obs=False,
+        latent_partner=True,
+        shock_prob=0.0,
+    )
+    assert res_orc["efficiency"] == pytest.approx(1.0)
+    assert res_orc["complementary_efficiency"] == pytest.approx(1.0)
+    assert res_orc["same_role_efficiency"] == pytest.approx(1.0)
+
+
+def test_gru_numpy_matches_torch_and_train_ppo_variants():
+    """Verify NumPy single-step GRU matches torch.nn.GRU to 1e-5 across 40 steps and PPO variants run cleanly."""
+    import torch
+    from carl.algos.networks import GRUPolicyNet
+    from carl.algos.ppo import evaluate_ppo_checkpoint, train_ppo
+
+    torch.manual_seed(42)
+    net = GRUPolicyNet(input_dim=23, n_actions=28, hidden_dim=64)
+    with torch.no_grad():
+        net.gru.bias_ih_l0.normal_(0.0, 0.25)
+        net.gru.bias_hh_l0.normal_(0.0, 0.25)
+    net.refresh_numpy_views()
+
+    rng = np.random.default_rng(7)
+    x_np = rng.standard_normal((40, 23)).astype(np.float32)
+    logits_t, h_seq_t = net.forward_seq(torch.from_numpy(x_np[None, :, :]))
+    logits_t_np = logits_t[0].detach().numpy()
+    h_t_np = h_seq_t[0].detach().numpy()
+
+    h_cur = np.zeros(64, dtype=np.float32)
+    for t_idx in range(40):
+        l_step, h_cur = net.step_numpy(x_np[t_idx], h_cur)
+        assert np.allclose(l_step, logits_t_np[t_idx], atol=1e-5)
+        assert np.allclose(h_cur, h_t_np[t_idx], atol=1e-5)
+
+    for rec, hk in ((True, 1), (False, 3)):
+        ckpt, curve = train_ppo(
+            n_agents=2,
+            T=40,
+            kappa=1.0,
+            lam=0.0,
+            contract_mode="open",
+            recurrent=rec,
+            history_k=hk,
+            partial_obs=True,
+            latent_partner=True,
+            shock_prob=0.25,
+            seed=0,
+            total_steps=320,
+            rollout_steps=160,
+            eval_interval=160,
+            eval_episodes_curve=20,
+        )
+        assert len(curve) >= 2
+        ev = evaluate_ppo_checkpoint(ckpt, n_episodes=20)
+        assert 0.3 <= ev["efficiency"] <= 1.05

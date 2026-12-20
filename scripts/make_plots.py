@@ -52,6 +52,25 @@ CONTRACT_LABELS = {
     "fixed_5_4": r"Fixed 5:4 ($p \in \{4/5, 5/4\}$, $\lambda^* = 0.50$)",
     "fixed_1_1": r"Fixed 1:1 ($p = 1.0$, $\lambda^* = 1.00$)",
 }
+POMDP_ARCH_ORDER = ("ppo_fullobs", "ppo_gru", "ppo_stack3", "ppo_mlp")
+POMDP_COLORS = {
+    "ppo_fullobs": "#009E73",  # Bluish-Green (Full-Obs Upper Bound)
+    "ppo_gru": "#CC79A7",      # Reddish-Purple (Recurrent GRU-PPO)
+    "ppo_stack3": "#0072B2",   # Deep Blue (Frame-Stacked K=3)
+    "ppo_mlp": "#D55E00",      # Vermilion (Memoryless MLP K=1)
+}
+POMDP_LABELS = {
+    "ppo_fullobs": "Full-Obs MLP (Upper Bound)",
+    "ppo_gru": "Recurrent GRU-PPO",
+    "ppo_stack3": "Frame-Stacked MLP (K=3)",
+    "ppo_mlp": "Memoryless MLP (K=1)",
+}
+POMDP_MARKERS = {
+    "ppo_fullobs": "s",
+    "ppo_gru": "o",
+    "ppo_stack3": "^",
+    "ppo_mlp": "D",
+}
 
 
 def set_pub_style() -> None:
@@ -696,6 +715,169 @@ def plot_fig5_unrestricted_bargaining(runs: list[dict], baselines: dict, fig_dir
 
 
 # ---------------------------------------------------------------------- #
+# Fig 6: Epistemic POMDP Bargaining, Supply Droughts & GRU Belief Probe
+# ---------------------------------------------------------------------- #
+def plot_fig6_pomdp_recurrent(
+    runs: list[dict], baselines: dict, probe: dict | None, fig_dir: Path
+) -> None:
+    exp5 = [r for r in runs if str(r["spec"]["exp"]).startswith("exp5")]
+    if not exp5:
+        return
+
+    fig, axes = plt.subplots(1, 3, figsize=(13.4, 4.35))
+    rng_jit = np.random.default_rng(2026)
+
+    # ---- Panel (a): Efficiency vs. Supply-Drought Rate p_shock (lambda = 0) ---- #
+    ax0 = axes[0]
+    exp5a = [r for r in exp5 if abs(r["spec"]["lam"]) < 1e-9]
+    shocks = sorted(set(float(r["spec"].get("shock_prob", 0.0)) for r in exp5a))
+
+    for arch in POMDP_ARCH_ORDER:
+        col = POMDP_COLORS[arch]
+        mk = POMDP_MARKERS[arch]
+        xs, meds, q25s, q75s, means = [], [], [], [], []
+        for ps in shocks:
+            sub = [
+                r["eval_metrics"]["efficiency"]
+                for r in exp5a
+                if r["spec"]["algo"] == arch
+                and abs(float(r["spec"].get("shock_prob", 0.0)) - ps) < 1e-9
+            ]
+            if not sub:
+                continue
+            st = seed_stats(sub)
+            xs.append(ps)
+            meds.append(st["median"])
+            q25s.append(st["q25"])
+            q75s.append(st["q75"])
+            means.append(st["mean"])
+            jit = rng_jit.uniform(-0.008, 0.008, size=len(sub))
+            ax0.scatter(
+                np.full(len(sub), ps) + jit,
+                sub,
+                color=col,
+                s=13,
+                alpha=0.42,
+                zorder=3,
+                edgecolors="none",
+            )
+        if xs:
+            ls = "--" if arch == "ppo_fullobs" else "-"
+            ax0.plot(xs, meds, color=col, lw=2.1, ls=ls, marker=mk, ms=4.2, label=POMDP_LABELS[arch])
+            ax0.fill_between(xs, q25s, q75s, color=col, alpha=0.14)
+
+    pomdp_base = baselines.get("2p_pomdp_shocks", {})
+    if pomdp_base and shocks:
+        aut_xs, aut_ys = [], []
+        for ps in shocks:
+            k = f"{ps:.2f}"
+            if k in pomdp_base:
+                aut_xs.append(ps)
+                aut_ys.append(float(pomdp_base[k]["Autarky"]["efficiency"]))
+        if aut_xs:
+            ax0.plot(aut_xs, aut_ys, color="#666666", ls="-.", lw=1.3, label="Autarky (No Trade)")
+    ax0.axhline(1.0, color="#222222", ls=":", lw=1.2, label="Rigid 1:1 Specialization (1.00)")
+    ax0.set_title("(a) POMDP Output vs. Supply-Drought Rate ($\\lambda = 0$)")
+    ax0.set_xlabel("Supply-Drought Probability $p_{\\mathrm{shock}}$ ($L = 4$)")
+    ax0.set_ylabel("Normalized Output (Houses / Rigid 1:1)")
+    ax0.set_ylim(0.60, 1.11)
+
+    # ---- Panel (b): Efficiency vs. Competitive Rivalry lambda (p_shock = 0.35) ---- #
+    ax1 = axes[1]
+    exp5_p35 = [r for r in exp5 if abs(float(r["spec"].get("shock_prob", 0.0)) - 0.35) < 1e-9]
+    lams5 = sorted(set(float(r["spec"]["lam"]) for r in exp5_p35))
+
+    for arch in POMDP_ARCH_ORDER:
+        col = POMDP_COLORS[arch]
+        mk = POMDP_MARKERS[arch]
+        xs, meds, q25s, q75s = [], [], [], []
+        for lam in lams5:
+            sub = [
+                r["eval_metrics"]["efficiency"]
+                for r in exp5_p35
+                if r["spec"]["algo"] == arch and abs(float(r["spec"]["lam"]) - lam) < 1e-9
+            ]
+            if not sub:
+                continue
+            st = seed_stats(sub)
+            xs.append(lam)
+            meds.append(st["median"])
+            q25s.append(st["q25"])
+            q75s.append(st["q75"])
+            jit = rng_jit.uniform(-0.012, 0.012, size=len(sub))
+            ax1.scatter(
+                np.full(len(sub), lam) + jit,
+                sub,
+                color=col,
+                s=13,
+                alpha=0.42,
+                zorder=3,
+                edgecolors="none",
+            )
+        if xs:
+            ls = "--" if arch == "ppo_fullobs" else "-"
+            ax1.plot(xs, meds, color=col, lw=2.1, ls=ls, marker=mk, ms=4.2)
+            ax1.fill_between(xs, q25s, q75s, color=col, alpha=0.14)
+
+    aut_p35 = float(pomdp_base.get("0.35", {}).get("Autarky", {}).get("efficiency", 0.767))
+    ax1.axhline(aut_p35, color="#666666", ls="-.", lw=1.3)
+    ax1.axhline(1.0, color="#222222", ls=":", lw=1.2)
+    ax1.set_title("(b) POMDP Output vs. Competition $\\lambda$ ($p_{\\mathrm{shock}} = 0.35$)")
+    ax1.set_xlabel("Competitive Incentive $\\lambda$")
+    ax1.set_ylabel("Normalized Output (Houses / Rigid 1:1)")
+    ax1.set_ylim(0.70, 1.11)
+
+    # ---- Panel (c): Mechanistic Hidden-State Linear Probe (t = 0..39) ---- #
+    ax2 = axes[2]
+    if probe and "architectures" in probe:
+        t_axis = np.arange(40)
+        for arch in ("ppo_gru", "ppo_stack3", "ppo_mlp"):
+            if arch not in probe["architectures"]:
+                continue
+            pdata = probe["architectures"][arch]
+            col = POMDP_COLORS[arch]
+            # Silent zero-cue drought states (solid bold) + all states (faint dashed)
+            sil_med = np.array(pdata["acc_silent_median_by_t"], dtype=np.float64)
+            sil_q25 = np.array(pdata["acc_silent_q25_by_t"], dtype=np.float64)
+            sil_q75 = np.array(pdata["acc_silent_q75_by_t"], dtype=np.float64)
+            all_med = np.array(pdata["acc_all_median_by_t"], dtype=np.float64)
+
+            ax2.plot(t_axis, sil_med, color=col, lw=2.2, label=f"{POMDP_LABELS[arch]} (silent)")
+            ax2.fill_between(t_axis, sil_q25, sil_q75, color=col, alpha=0.14)
+            ax2.plot(t_axis, all_med, color=col, lw=1.1, ls="--", alpha=0.75)
+
+        ax2.axhline(0.50, color="#666666", ls=":", lw=1.2)
+        # Compact linestyle legend inside Panel (c)
+        from matplotlib.lines import Line2D
+        style_handles = [
+            Line2D([0], [0], color="#444444", lw=2.1, ls="-", label="Zero-cue states ($I=0$, no quote)"),
+            Line2D([0], [0], color="#444444", lw=1.2, ls="--", label="All states"),
+            Line2D([0], [0], color="#666666", lw=1.2, ls=":", label="Chance (0.50)"),
+        ]
+        ax2.legend(handles=style_handles, loc="lower right", fontsize=7.3, frameon=True, framealpha=0.92)
+        ax2.set_title("(c) Hidden-State Latent Role Linear Probe")
+        ax2.set_xlabel("Episode Step $t$")
+        ax2.set_ylabel("Held-Out Latent Role Accuracy")
+        ax2.set_ylim(0.38, 1.03)
+    else:
+        ax2.text(0.5, 0.5, "Run scripts/eval_pomdp_probe.py", ha="center", va="center")
+
+    handles, labels = ax0.get_legend_handles_labels()
+    fig.legend(
+        handles,
+        labels,
+        loc="upper center",
+        bbox_to_anchor=(0.5, 1.02),
+        ncol=6,
+        fontsize=8.0,
+        frameon=True,
+        framealpha=0.95,
+    )
+    fig.tight_layout(rect=(0.0, 0.0, 1.0, 0.91))
+    save_fig(fig, fig_dir, "fig6_pomdp_recurrent")
+
+
+# ---------------------------------------------------------------------- #
 # Supplement Figure S1: Open-Market Price Mix, Inequality, Endgame & Shared Ablation
 # ---------------------------------------------------------------------- #
 def plot_figS1_supplement(runs: list[dict], fig_dir: Path) -> None:
@@ -809,7 +991,11 @@ def plot_figS1_supplement(runs: list[dict], fig_dir: Path) -> None:
 # Quantitative Summary Tables (JSON + Supplement Markdown)
 # ---------------------------------------------------------------------- #
 def export_summary_tables(
-    runs: list[dict], baselines: dict, crossplay: dict | None, results_dir: Path
+    runs: list[dict],
+    baselines: dict,
+    crossplay: dict | None,
+    probe: dict | None,
+    results_dir: Path,
 ) -> None:
     lines = ["# CARL Supplement — Complete Audited Experimental Tables\n"]
 
@@ -822,7 +1008,17 @@ def export_summary_tables(
 
     exp1 = [r for r in runs if r["spec"]["exp"] == "exp1"]
     lams1 = sorted(set(r["spec"]["lam"] for r in exp1))
-    agg_json: dict = {"exp1": {}, "exp2": {}, "exp3a": {}, "exp3b": {}, "exp3c": {}, "exp4": {}}
+    agg_json: dict = {
+        "exp1": {},
+        "exp2": {},
+        "exp3a": {},
+        "exp3b": {},
+        "exp3c": {},
+        "exp4": {},
+        "exp5a": {},
+        "exp5b": {},
+        "exp5c": probe or {},
+    }
 
     for algo in ("ppo", "reinforce", "dqn"):
         agg_json["exp1"][algo] = {}
@@ -1020,6 +1216,93 @@ def export_summary_tables(
                     f"{100.0 * ir_s['mean']:.1f}% | {mp_s['mean']:.3f} |"
                 )
 
+    # Table S7: Exp 5a/5b Epistemic POMDP & Supply-Drought Bargaining
+    exp5 = [r for r in runs if str(r["spec"]["exp"]).startswith("exp5")]
+    if exp5:
+        lines.append("\n## Table S7: Exp 5a — Epistemic POMDP Supply-Drought Sweep ($\\lambda = 0.00, L = 4.0$)\n")
+        lines.append(
+            "| Architecture | $p_{\\mathrm{shock}}$ | Output / Rigid 1:1 (Mean $\\pm$ SD) | "
+            "Output / Rigid 1:1 (Med [IQR]) | Spec. Idx | Trades/Ep |"
+        )
+        lines.append("|---|---:|---:|---:|---:|---:|")
+        exp5a = [r for r in exp5 if abs(float(r["spec"]["lam"])) < 1e-9]
+        shocks5 = sorted(set(float(r["spec"].get("shock_prob", 0.0)) for r in exp5a))
+        for arch in POMDP_ARCH_ORDER:
+            agg_json["exp5a"][arch] = {}
+            for ps in shocks5:
+                sub = [
+                    r["eval_metrics"]
+                    for r in exp5a
+                    if r["spec"]["algo"] == arch
+                    and abs(float(r["spec"].get("shock_prob", 0.0)) - ps) < 1e-9
+                ]
+                if not sub:
+                    continue
+                eff_s = seed_stats([m["efficiency"] for m in sub])
+                sp_s = seed_stats([m["specialization_idx"] for m in sub])
+                tr_s = seed_stats([m["trade_freq"] for m in sub])
+                agg_json["exp5a"][arch][f"{ps:.2f}"] = {
+                    "efficiency": eff_s,
+                    "specialization_idx": sp_s,
+                    "trade_freq": tr_s,
+                }
+                lines.append(
+                    f"| {POMDP_LABELS[arch]} | {ps:.2f} | "
+                    f"{eff_s['mean']:.3f} $\\pm$ {eff_s['std']:.3f} | "
+                    f"{eff_s['median']:.3f} [{eff_s['iqr']:.3f}] | "
+                    f"{sp_s['mean']:.3f} | {tr_s['mean']:.2f} |"
+                )
+
+        lines.append("\n## Table S8: Exp 5b — Epistemic POMDP Competitive Rivalry Sweep ($p_{\\mathrm{shock}} = 0.35, L = 4.0$)\n")
+        lines.append(
+            "| Architecture | $\\lambda$ | Output / Rigid 1:1 (Mean $\\pm$ SD) | "
+            "Output / Rigid 1:1 (Med [IQR]) | Spec. Idx | Trades/Ep |"
+        )
+        lines.append("|---|---:|---:|---:|---:|---:|")
+        exp5_p35 = [r for r in exp5 if abs(float(r["spec"].get("shock_prob", 0.0)) - 0.35) < 1e-9]
+        lams5 = sorted(set(float(r["spec"]["lam"]) for r in exp5_p35))
+        for arch in POMDP_ARCH_ORDER:
+            agg_json["exp5b"][arch] = {}
+            for lam in lams5:
+                sub = [
+                    r["eval_metrics"]
+                    for r in exp5_p35
+                    if r["spec"]["algo"] == arch and abs(float(r["spec"]["lam"]) - lam) < 1e-9
+                ]
+                if not sub:
+                    continue
+                eff_s = seed_stats([m["efficiency"] for m in sub])
+                sp_s = seed_stats([m["specialization_idx"] for m in sub])
+                tr_s = seed_stats([m["trade_freq"] for m in sub])
+                agg_json["exp5b"][arch][f"{lam:.2f}"] = {
+                    "efficiency": eff_s,
+                    "specialization_idx": sp_s,
+                    "trade_freq": tr_s,
+                }
+                lines.append(
+                    f"| {POMDP_LABELS[arch]} | {lam:+.2f} | "
+                    f"{eff_s['mean']:.3f} $\\pm$ {eff_s['std']:.3f} | "
+                    f"{eff_s['median']:.3f} [{eff_s['iqr']:.3f}] | "
+                    f"{sp_s['mean']:.3f} | {tr_s['mean']:.2f} |"
+                )
+
+    if probe and "architectures" in probe:
+        lines.append("\n## Table S9: Exp 5c — Mechanistic Hidden-State Role Decoding Probe ($p_{\\mathrm{shock}} = 0.35, \\lambda = 0.00$)\n")
+        lines.append(
+            "| Architecture | $t = 0$ Accuracy | Post-Discovery All States ($t \\ge 2$) | "
+            "Post-Discovery Silent Zero-Cue States ($t \\ge 2$) |"
+        )
+        lines.append("|---|---:|---:|---:|")
+        for arch in ("ppo_gru", "ppo_stack3", "ppo_mlp"):
+            if arch not in probe["architectures"]:
+                continue
+            pd = probe["architectures"][arch]
+            lines.append(
+                f"| {POMDP_LABELS[arch]} | {pd['t0_acc_mean']:.3f} | "
+                f"{pd['post_all_mean']:.3f} $\\pm$ {pd['post_all_std']:.3f} | "
+                f"{pd['post_silent_mean']:.3f} $\\pm$ {pd['post_silent_std']:.3f} |"
+            )
+
     with open(results_dir / "aggregated_tables.json", "w") as f:
         json.dump(agg_json, f, indent=2)
     with open(results_dir / "supplement_tables.md", "w") as f:
@@ -1038,6 +1321,8 @@ def main() -> None:
         baselines = json.load(f)
     crossplay_path = args.results_dir / "exp3d_crossplay.json"
     crossplay = json.load(open(crossplay_path)) if crossplay_path.exists() else None
+    probe_path = args.results_dir / "exp5c_pomdp_probe.json"
+    probe = json.load(open(probe_path)) if probe_path.exists() else None
     runs = load_all_runs(args.results_dir)
     print(f"Loaded {len(runs)} completed RL run summaries.")
 
@@ -1046,8 +1331,9 @@ def main() -> None:
     plot_fig3_staircase(runs, baselines, args.fig_dir)
     plot_fig4_multiagent_dynamics(runs, crossplay, baselines, args.fig_dir)
     plot_fig5_unrestricted_bargaining(runs, baselines, args.fig_dir)
+    plot_fig6_pomdp_recurrent(runs, baselines, probe, args.fig_dir)
     plot_figS1_supplement(runs, args.fig_dir)
-    export_summary_tables(runs, baselines, crossplay, args.results_dir)
+    export_summary_tables(runs, baselines, crossplay, probe, args.results_dir)
 
 
 if __name__ == "__main__":

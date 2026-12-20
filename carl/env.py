@@ -81,11 +81,13 @@ BASE_OFFERS_3P: list[str] = ["1W:1S", "1S:1W", "2W:1S", "1S:2W"]
 
 OBS_DIM_2P: int = 25  # 4 inv + 4 prod + 2 houses + 1 rem_t + 7 opp_pending + 7 own_pending
 OBS_DIM_UNRESTRICTED_2P: int = 21  # 4 inv + 4 prod + 2 houses + 1 rem_t + 5 opp_qty + 5 own_qty
+OBS_DIM_POMDP_2P: int = 10  # 2 own_inv + 1 rem_t + 7 opp_pending (latent own & partner technology!)
+OBS_DIM_POMDP_UNRESTRICTED_2P: int = 8  # 2 own_inv + 1 rem_t + 5 opp_qty
 OBS_DIM_3P: int = 35  # 6 inv + 6 prod + 3 houses + 1 rem_t + 5 pA_in + 5 pB_in + 9 own_pending
 
 
 class TradeEnv:
-    """Ricardian gather-trade-build Markov game for N=2 or N=3 agents."""
+    """Ricardian gather-trade-build Markov game for N=2 or N=3 agents (MDP & POMDP modes)."""
 
     def __init__(
         self,
@@ -95,6 +97,10 @@ class TradeEnv:
         lam: float = 0.0,
         contract_mode: str = "open",
         randomize_roles: bool = False,
+        partial_obs: bool = False,
+        latent_partner: bool = False,
+        shock_prob: float = 0.0,
+        shock_mean_len: float = 4.0,
         seed: int = 0,
         N_agents: int | None = None,
     ) -> None:
@@ -102,12 +108,18 @@ class TradeEnv:
             n_agents = N_agents
         if n_agents not in (2, 3):
             raise ValueError(f"n_agents must be 2 or 3, got {n_agents}")
+        if not (0.0 <= float(shock_prob) < 1.0):
+            raise ValueError(f"shock_prob must be in [0.0, 1.0), got {shock_prob}")
 
         self.n_agents: int = int(n_agents)
         self.T: int = int(T)
         self.kappa: float = float(kappa)
         self.lam: float = float(lam)
         self.randomize_roles: bool = bool(randomize_roles)
+        self.partial_obs: bool = bool(partial_obs)
+        self.latent_partner: bool = bool(latent_partner)
+        self.shock_prob: float = float(shock_prob)
+        self.shock_mean_len: float = max(float(shock_mean_len), 1.0)
         self.rng = np.random.default_rng(seed)
 
         if self.n_agents == 2:
@@ -120,9 +132,16 @@ class TradeEnv:
             self.offer_names: list[str | None] = CONTRACT_MODES_2P[contract_mode]
             self.n_offers: int = len(self.offer_names)
             self.n_resp: int = 2
-            self.obs_dim: int = (
-                OBS_DIM_UNRESTRICTED_2P if contract_mode == "unrestricted_5" else OBS_DIM_2P
-            )
+            if self.partial_obs:
+                self.obs_dim = (
+                    OBS_DIM_POMDP_UNRESTRICTED_2P
+                    if contract_mode == "unrestricted_5"
+                    else OBS_DIM_POMDP_2P
+                )
+            else:
+                self.obs_dim = (
+                    OBS_DIM_UNRESTRICTED_2P if contract_mode == "unrestricted_5" else OBS_DIM_2P
+                )
             self.partners: list[tuple[int, ...]] = [(1,), (0,)]
         else:
             if contract_mode in ("open", "open_3p"):
@@ -194,10 +213,13 @@ class TradeEnv:
         self.roles = np.zeros(self.n_agents, dtype=np.int64)
         self.wood_spec: int = 0
         self.stone_spec: int = 1
+        self.is_complementary: bool = True
         self.prod = np.ones((self.n_agents, 2), dtype=np.float64)
         self.inv = np.zeros((self.n_agents, 2), dtype=np.float64)
         self.houses = np.zeros(self.n_agents, dtype=np.float64)
         self.pending = np.zeros(self.n_agents, dtype=np.int64)
+        self._ep_shocks = np.zeros((self.T, self.n_agents), dtype=bool)
+        self.action_feat_dim: int = self.n_gather + self.n_offers + self.n_resp
         self.t: int = 0
         self.done: bool = True
 
@@ -221,10 +243,48 @@ class TradeEnv:
             int(self._act_resp[a]),
         )
 
+    def encode_action_features(self, action: int) -> np.ndarray:
+        """Encode previous ego action into semantic one-hot sub-components (all zeros if action < 0)."""
+        feat = np.zeros(self.action_feat_dim, dtype=np.float32)
+        if action >= 0:
+            a = int(action)
+            g = int(self._act_gather[a])
+            off = int(self._act_offer[a])
+            rsp = int(self._act_resp[a])
+            feat[g] = 1.0
+            feat[self.n_gather + off] = 1.0
+            feat[self.n_gather + self.n_offers + rsp] = 1.0
+        return feat
+
     def target_partner_of_offer(self, proposer: int, offer_idx: int) -> int:
         """Return target agent index for `offer_idx > 0` proposed by `proposer`."""
         slot = int(self._offer_partner_slot[offer_idx])
         return self.partners[proposer][slot]
+
+    def _sample_episode_shocks(self) -> None:
+        """Pre-sample stationary 2-state Markov supply droughts per agent for Common Random Numbers."""
+        if self.shock_prob <= 0.0:
+            self._ep_shocks.fill(False)
+            return
+        p = self.shock_prob
+        q_10 = min(1.0 / self.shock_mean_len, 1.0)
+        q_01 = (p / max(1.0 - p, 1e-9)) * q_10
+        if q_01 > 1.0:
+            q_01 = 1.0
+            q_10 = (1.0 - p) / max(p, 1e-9)
+
+        for i in range(self.n_agents):
+            in_shock = bool(self.rng.random() < p)
+            self._ep_shocks[0, i] = in_shock
+            for step_t in range(1, self.T):
+                u = float(self.rng.random())
+                if in_shock:
+                    if u < q_10:
+                        in_shock = False
+                else:
+                    if u < q_01:
+                        in_shock = True
+                self._ep_shocks[step_t, i] = in_shock
 
     # ------------------------------------------------------------------ #
     # Reset & Step
@@ -237,17 +297,33 @@ class TradeEnv:
         self.prod.fill(1.0)
 
         if self.n_agents == 2:
-            if self.randomize_roles:
-                ws = int(self.rng.integers(2))
+            if self.latent_partner:
+                r0 = int(self.rng.integers(2))
+                r1 = int(self.rng.integers(2))
+                self.roles[0] = r0
+                self.roles[1] = r1
+                self.prod[0, r0] = hi
+                self.prod[1, r1] = hi
+                self.is_complementary = bool(r0 != r1)
+                if r0 != r1:
+                    self.wood_spec = 0 if r0 == WOOD else 1
+                    self.stone_spec = 1 - self.wood_spec
+                else:
+                    self.wood_spec = 0
+                    self.stone_spec = 1
             else:
-                ws = 0
-            ss = 1 - ws
-            self.wood_spec = ws
-            self.stone_spec = ss
-            self.roles[ws] = WOOD
-            self.roles[ss] = STONE
-            self.prod[ws, WOOD] = hi
-            self.prod[ss, STONE] = hi
+                if self.randomize_roles:
+                    ws = int(self.rng.integers(2))
+                else:
+                    ws = 0
+                ss = 1 - ws
+                self.wood_spec = ws
+                self.stone_spec = ss
+                self.roles[ws] = WOOD
+                self.roles[ss] = STONE
+                self.prod[ws, WOOD] = hi
+                self.prod[ss, STONE] = hi
+                self.is_complementary = True
         else:
             if self.randomize_roles:
                 mono = int(self.rng.integers(3))
@@ -262,7 +338,9 @@ class TradeEnv:
                 else:
                     self.roles[i] = WOOD
                     self.prod[i, WOOD] = hi
+            self.is_complementary = True
 
+        self._sample_episode_shocks()
         self.inv.fill(0.0)
         self.houses.fill(0.0)
         self.pending.fill(0)
@@ -360,10 +438,12 @@ class TradeEnv:
 
         self.pending.fill(0)
 
-        # 2. Execute Gather Actions
+        # 2. Execute Gather Actions (subject to stochastic supply droughts if shock_prob > 0)
+        shocks_t = self._ep_shocks[step_t]
         for i in range(self.n_agents):
             g = int(gather[i])
-            self.inv[i, g] += self.prod[i, g]
+            if not shocks_t[i]:
+                self.inv[i, g] += self.prod[i, g]
 
         # 3. Auto-Build Houses
         built = np.floor(np.minimum(self.inv[:, WOOD], self.inv[:, STONE]) + eps)
@@ -406,6 +486,8 @@ class TradeEnv:
             "t": step_t,
             "roles": self.roles.copy(),
             "wood_spec": self.wood_spec,
+            "is_complementary": self.is_complementary,
+            "shocks": shocks_t.copy(),
             "gather": gather,
             "propose": propose,
             "registered_offers": registered_offers,
@@ -420,7 +502,11 @@ class TradeEnv:
     # Strict Invalid-Action Masking
     # ------------------------------------------------------------------ #
     def get_action_mask(self, agent_i: int) -> np.ndarray:
-        """Return boolean mask of shape (n_actions,) on current state s_t BEFORE step t executes."""
+        """Return boolean mask of shape (n_actions,) on current state s_t BEFORE step t executes.
+
+        In `partial_obs=True` mode, `get_action_mask(i)` is strictly measurable w.r.t. `obs[i]`
+        alone (never reading `self.inv[partner]` or `self.pending[i]`), guaranteeing zero leakage.
+        """
         eps = 1e-9
         i = int(agent_i)
         inv_i = self.inv[i]
@@ -440,7 +526,8 @@ class TradeEnv:
             ga = float(self._offer_give_amt[p_off])
             rr = int(self._offer_req_res[p_off])
             ra = float(self._offer_req_amt[p_off])
-            if self.inv[partner, gr] >= ga - eps and inv_i[rr] >= ra - eps:
+            partner_ok = True if self.partial_obs else (self.inv[partner, gr] >= ga - eps)
+            if partner_ok and inv_i[rr] >= ra - eps:
                 resp_valid[r_idx] = True
                 incoming_specs[r_idx] = (gr, ga, rr, ra)
 
@@ -449,18 +536,26 @@ class TradeEnv:
             mask_3d[:, 0, :] = resp_valid[None, :]
             return mask_3d.reshape(-1)
 
-        own_off = int(self.pending[i])
-        own_off_possible = False
-        own_gr = own_rr = 0
-        own_ga = own_ra = 0.0
-        if own_off != 0:
-            target = self.target_partner_of_offer(i, own_off)
-            own_gr = int(self._offer_give_res[own_off])
-            own_ga = float(self._offer_give_amt[own_off])
-            own_rr = int(self._offer_req_res[own_off])
-            own_ra = float(self._offer_req_amt[own_off])
-            if inv_i[own_gr] >= own_ga - eps and self.inv[target, own_rr] >= own_ra - eps:
-                own_off_possible = True
+        cand_own_specs: list[tuple[int, float, int, float]] = []
+        if self.partial_obs:
+            if self.t > 0:
+                for cand_idx in range(1, self.n_offers):
+                    c_gr = int(self._offer_give_res[cand_idx])
+                    c_ga = float(self._offer_give_amt[cand_idx])
+                    if inv_i[c_gr] >= c_ga - eps:
+                        c_rr = int(self._offer_req_res[cand_idx])
+                        c_ra = float(self._offer_req_amt[cand_idx])
+                        cand_own_specs.append((c_gr, c_ga, c_rr, c_ra))
+        else:
+            own_off = int(self.pending[i])
+            if own_off != 0:
+                target = self.target_partner_of_offer(i, own_off)
+                own_gr = int(self._offer_give_res[own_off])
+                own_ga = float(self._offer_give_amt[own_off])
+                own_rr = int(self._offer_req_res[own_off])
+                own_ra = float(self._offer_req_amt[own_off])
+                if inv_i[own_gr] >= own_ga - eps and self.inv[target, own_rr] >= own_ra - eps:
+                    cand_own_specs.append((own_gr, own_ga, own_rr, own_ra))
 
         mask_3d = np.zeros((self.n_gather, self.n_offers, self.n_resp), dtype=bool)
         for r_idx in range(self.n_resp):
@@ -475,7 +570,7 @@ class TradeEnv:
                 inv_after_in[gr] += ga
 
             step1_outcomes = [inv_after_in]
-            if own_off_possible:
+            for own_gr, own_ga, own_rr, own_ra in cand_own_specs:
                 if inv_after_in[own_gr] >= own_ga - eps:
                     both = inv_after_in.copy()
                     both[own_gr] -= own_ga
@@ -491,7 +586,7 @@ class TradeEnv:
                 mask_3d[g_idx, 0, r_idx] = True
                 max_post_build_w = 0.0
                 max_post_build_s = 0.0
-                prod_add = self.prod[i, g_idx]
+                prod_add = (1.0 + self.kappa) if self.partial_obs else self.prod[i, g_idx]
                 for base_inv in step1_outcomes:
                     w = base_inv[WOOD] + (prod_add if g_idx == WOOD else 0.0)
                     s = base_inv[STONE] + (prod_add if g_idx == STONE else 0.0)
@@ -516,11 +611,38 @@ class TradeEnv:
         return masks
 
     # ------------------------------------------------------------------ #
-    # Markovian Ego-Centric Observation Vector
+    # Ego-Centric Observation Vector (Full-State MDP & Ego-Only POMDP)
     # ------------------------------------------------------------------ #
     def _get_obs(self) -> np.ndarray:
         obs = np.zeros((self.n_agents, self.obs_dim), dtype=np.float32)
         rem_horizon = float(self.T - self.t) / float(self.T)
+
+        if self.n_agents == 2 and self.partial_obs:
+            if self.contract_mode == "unrestricted_5":
+                for i in range(2):
+                    j = 1 - i
+                    o = obs[i]
+                    o[0] = self.inv[i, WOOD] / 10.0
+                    o[1] = self.inv[i, STONE] / 10.0
+                    o[2] = rem_horizon
+                    pj = int(self.pending[j])
+                    if pj != 0:
+                        o[3] = 1.0
+                        gr_j = int(self._offer_give_res[pj])
+                        ga_j = float(self._offer_give_amt[pj]) / 5.0
+                        rr_j = int(self._offer_req_res[pj])
+                        ra_j = float(self._offer_req_amt[pj]) / 5.0
+                        o[4 + gr_j] = ga_j
+                        o[6 + rr_j] = ra_j
+            else:
+                for i in range(2):
+                    j = 1 - i
+                    o = obs[i]
+                    o[0] = self.inv[i, WOOD] / 10.0
+                    o[1] = self.inv[i, STONE] / 10.0
+                    o[2] = rem_horizon
+                    o[3 + int(self.pending[j])] = 1.0
+            return obs
 
         if self.n_agents == 2 and self.contract_mode == "unrestricted_5":
             for i in range(2):

@@ -64,10 +64,14 @@ class PolicyNet(nn.Module):
         masked_logits = logits.masked_fill(~mask, NEG_INF)
         return Categorical(logits=masked_logits)
 
+    def hidden_numpy(self, obs_1d: np.ndarray) -> np.ndarray:
+        """Return 64-dim final hidden representation h2 in pure NumPy."""
+        h1 = np.tanh(self._w1 @ obs_1d + self._b1)
+        return np.tanh(self._w2 @ h1 + self._b2).astype(np.float32)
+
     def sample_numpy(self, obs_1d: np.ndarray, mask_1d: np.ndarray, rng: np.random.Generator) -> int:
         """Sample a ~ pi_theta(. | obs_1d) strictly over valid masked actions in pure NumPy."""
-        h1 = np.tanh(self._w1 @ obs_1d + self._b1)
-        h2 = np.tanh(self._w2 @ h1 + self._b2)
+        h2 = self.hidden_numpy(obs_1d)
         logits = self._wh @ h2 + self._bh
         valid = np.flatnonzero(mask_1d)
         if len(valid) == 1:
@@ -186,6 +190,107 @@ class ValueNet(nn.Module):
         h = torch.tanh(self.fc1(obs))
         h = torch.tanh(self.fc2(h))
         return self.head(h).squeeze(-1)
+
+
+class GRUPolicyNet(nn.Module):
+    """Recurrent Linear->Tanh->GRU(64) actor outputting masked categorical logits for POMDP bargaining."""
+
+    def __init__(self, input_dim: int, n_actions: int, hidden_dim: int = 64) -> None:
+        super().__init__()
+        self.input_dim = int(input_dim)
+        self.n_actions = int(n_actions)
+        self.hidden_dim = int(hidden_dim)
+        self.factored = False
+        self.recurrent = True
+
+        self.fc1 = _ortho_linear(input_dim, hidden_dim, gain=np.sqrt(2.0))
+        self.gru = nn.GRU(hidden_dim, hidden_dim, batch_first=True)
+        nn.init.orthogonal_(self.gru.weight_ih_l0, gain=1.0)
+        nn.init.orthogonal_(self.gru.weight_hh_l0, gain=1.0)
+        nn.init.constant_(self.gru.bias_ih_l0, 0.0)
+        nn.init.constant_(self.gru.bias_hh_l0, 0.0)
+        self.head = _ortho_linear(hidden_dim, n_actions, gain=0.01)
+        self.refresh_numpy_views()
+
+    def refresh_numpy_views(self) -> None:
+        self._w1 = self.fc1.weight.detach().numpy()
+        self._b1 = self.fc1.bias.detach().numpy()
+        self._w_ih = self.gru.weight_ih_l0.detach().numpy()
+        self._w_hh = self.gru.weight_hh_l0.detach().numpy()
+        self._b_ih = self.gru.bias_ih_l0.detach().numpy()
+        self._b_hh = self.gru.bias_hh_l0.detach().numpy()
+        self._wh = self.head.weight.detach().numpy()
+        self._bh = self.head.bias.detach().numpy()
+
+    def forward_seq(
+        self, x_seq: torch.Tensor, h0: torch.Tensor | None = None
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Forward sequence x_seq of shape (B, L, input_dim) -> (logits (B, L, A), h_seq (B, L, H))."""
+        e = torch.tanh(self.fc1(x_seq))
+        h_seq, _ = self.gru(e, h0)
+        logits = self.head(h_seq)
+        return logits, h_seq
+
+    def masked_dist_seq(
+        self, x_seq: torch.Tensor, mask_seq: torch.Tensor, h0: torch.Tensor | None = None
+    ) -> Categorical:
+        logits, _ = self.forward_seq(x_seq, h0=h0)
+        masked_logits = logits.masked_fill(~mask_seq, NEG_INF)
+        return Categorical(logits=masked_logits)
+
+    def step_numpy(self, x_1d: np.ndarray, h_1d: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Exact single-step NumPy GRU transition matching torch.nn.GRU to float32 precision."""
+        H = self.hidden_dim
+        e = np.tanh(self._w1 @ x_1d + self._b1)
+        gi = (self._w_ih @ e + self._b_ih).astype(np.float64)
+        gh = (self._w_hh @ h_1d + self._b_hh).astype(np.float64)
+        r = 1.0 / (1.0 + np.exp(-np.clip(gi[0:H] + gh[0:H], -40.0, 40.0)))
+        z = 1.0 / (1.0 + np.exp(-np.clip(gi[H : 2 * H] + gh[H : 2 * H], -40.0, 40.0)))
+        n = np.tanh(gi[2 * H : 3 * H] + r * gh[2 * H : 3 * H])
+        h_next = ((1.0 - z) * n + z * h_1d.astype(np.float64)).astype(np.float32)
+        logits = self._wh @ h_next + self._bh
+        return logits, h_next
+
+    def step_sample_numpy(
+        self,
+        x_1d: np.ndarray,
+        h_1d: np.ndarray,
+        mask_1d: np.ndarray,
+        rng: np.random.Generator,
+    ) -> tuple[int, np.ndarray]:
+        """Advance recurrent hidden state by 1 step and sample valid masked action."""
+        logits, h_next = self.step_numpy(x_1d, h_1d)
+        valid = np.flatnonzero(mask_1d)
+        if len(valid) == 1:
+            return int(valid[0]), h_next
+        v_logits = logits[valid].astype(np.float64)
+        v_logits -= v_logits.max()
+        probs = np.exp(v_logits)
+        probs /= probs.sum()
+        idx = int(rng.choice(len(valid), p=probs))
+        return int(valid[idx]), h_next
+
+
+class GRUValueNet(nn.Module):
+    """Recurrent Linear->Tanh->GRU(64) critic outputting state values V(h_t) for POMDP GAE."""
+
+    def __init__(self, input_dim: int, hidden_dim: int = 64) -> None:
+        super().__init__()
+        self.input_dim = int(input_dim)
+        self.hidden_dim = int(hidden_dim)
+        self.fc1 = _ortho_linear(input_dim, hidden_dim, gain=np.sqrt(2.0))
+        self.gru = nn.GRU(hidden_dim, hidden_dim, batch_first=True)
+        nn.init.orthogonal_(self.gru.weight_ih_l0, gain=1.0)
+        nn.init.orthogonal_(self.gru.weight_hh_l0, gain=1.0)
+        nn.init.constant_(self.gru.bias_ih_l0, 0.0)
+        nn.init.constant_(self.gru.bias_hh_l0, 0.0)
+        self.head = _ortho_linear(hidden_dim, 1, gain=1.0)
+
+    def forward_seq(self, x_seq: torch.Tensor, h0: torch.Tensor | None = None) -> torch.Tensor:
+        """Forward sequence x_seq of shape (B, L, input_dim) -> values (B, L)."""
+        e = torch.tanh(self.fc1(x_seq))
+        h_seq, _ = self.gru(e, h0)
+        return self.head(h_seq).squeeze(-1)
 
 
 class QNet(nn.Module):

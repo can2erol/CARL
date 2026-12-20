@@ -80,9 +80,11 @@ def oracle_1_1_policy(env: TradeEnv, agent_i: int, obs_i: np.ndarray, mask_i: np
             return env.encode_action(adv_res, off_1_1, resp)
         return env.encode_action(adv_res, 0, resp)
 
-    # N = 2 symmetric bilateral Oracle
-    adv_res = int(env.roles[agent_i])
+    # N = 2 symmetric bilateral Oracle (falls back to exact LP-optimal Autarky if roles are non-complementary)
     partner = 1 - agent_i
+    if int(env.roles[agent_i]) == int(env.roles[partner]):
+        return autarky_policy(env, agent_i, obs_i, mask_i)
+    adv_res = int(env.roles[agent_i])
     p_off = int(env.pending[partner])
     can_accept_1_1 = (
         p_off != 0

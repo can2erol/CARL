@@ -191,3 +191,73 @@
 | Double DQN | +0.80 | 0.763 $\pm$ 0.072 | 0.766 [0.100] | 0.534 | 6.20 | 100.0% | 1.000 |
 | Double DQN | +0.90 | 0.670 $\pm$ 0.019 | 0.675 [0.025] | 0.378 | 1.40 | 60.0% | 0.600 |
 | Double DQN | +1.00 | 0.675 $\pm$ 0.022 | 0.675 [0.050] | 0.382 | 1.40 | 0.0% | 0.600 |
+
+## Table S7: Exp 5a — Epistemic POMDP Supply-Drought Sweep ($\lambda = 0.00, L = 4.0$)
+
+| Architecture | $p_{\mathrm{shock}}$ | Output / Rigid 1:1 (Mean $\pm$ SD) | Output / Rigid 1:1 (Med [IQR]) | Spec. Idx | Trades/Ep |
+|---|---:|---:|---:|---:|---:|
+| Full-Obs MLP (Upper Bound) | 0.00 | 0.997 $\pm$ 0.004 | 1.000 [0.006] | 0.995 | 25.57 |
+| Full-Obs MLP (Upper Bound) | 0.15 | 1.019 $\pm$ 0.005 | 1.017 [0.005] | 0.904 | 11.79 |
+| Full-Obs MLP (Upper Bound) | 0.25 | 1.013 $\pm$ 0.016 | 1.014 [0.009] | 0.854 | 9.70 |
+| Full-Obs MLP (Upper Bound) | 0.35 | 1.030 $\pm$ 0.007 | 1.028 [0.004] | 0.860 | 9.92 |
+| Full-Obs MLP (Upper Bound) | 0.45 | 1.010 $\pm$ 0.007 | 1.007 [0.001] | 0.832 | 7.86 |
+| Full-Obs MLP (Upper Bound) | 0.60 | 1.016 $\pm$ 0.017 | 1.020 [0.031] | 0.813 | 6.61 |
+| Recurrent GRU-PPO | 0.00 | 0.971 $\pm$ 0.017 | 0.980 [0.004] | 0.960 | 15.36 |
+| Recurrent GRU-PPO | 0.15 | 0.965 $\pm$ 0.010 | 0.968 [0.006] | 0.811 | 10.10 |
+| Recurrent GRU-PPO | 0.25 | 0.926 $\pm$ 0.006 | 0.926 [0.009] | 0.711 | 7.43 |
+| Recurrent GRU-PPO | 0.35 | 0.912 $\pm$ 0.013 | 0.915 [0.014] | 0.653 | 6.25 |
+| Recurrent GRU-PPO | 0.45 | 0.884 $\pm$ 0.019 | 0.888 [0.013] | 0.600 | 6.43 |
+| Recurrent GRU-PPO | 0.60 | 0.866 $\pm$ 0.016 | 0.857 [0.014] | 0.536 | 3.56 |
+| Frame-Stacked MLP (K=3) | 0.00 | 0.978 $\pm$ 0.011 | 0.983 [0.015] | 0.971 | 15.61 |
+| Frame-Stacked MLP (K=3) | 0.15 | 0.928 $\pm$ 0.018 | 0.939 [0.019] | 0.741 | 8.70 |
+| Frame-Stacked MLP (K=3) | 0.25 | 0.928 $\pm$ 0.034 | 0.919 [0.053] | 0.704 | 6.94 |
+| Frame-Stacked MLP (K=3) | 0.35 | 0.893 $\pm$ 0.021 | 0.897 [0.026] | 0.619 | 5.64 |
+| Frame-Stacked MLP (K=3) | 0.45 | 0.870 $\pm$ 0.015 | 0.868 [0.011] | 0.569 | 5.68 |
+| Frame-Stacked MLP (K=3) | 0.60 | 0.868 $\pm$ 0.014 | 0.866 [0.018] | 0.531 | 4.31 |
+| Memoryless MLP (K=1) | 0.00 | 0.957 $\pm$ 0.021 | 0.962 [0.029] | 0.944 | 19.01 |
+| Memoryless MLP (K=1) | 0.15 | 0.930 $\pm$ 0.015 | 0.938 [0.027] | 0.742 | 12.24 |
+| Memoryless MLP (K=1) | 0.25 | 0.904 $\pm$ 0.027 | 0.911 [0.029] | 0.666 | 8.08 |
+| Memoryless MLP (K=1) | 0.35 | 0.904 $\pm$ 0.020 | 0.910 [0.002] | 0.627 | 9.87 |
+| Memoryless MLP (K=1) | 0.45 | 0.876 $\pm$ 0.013 | 0.882 [0.021] | 0.578 | 7.36 |
+| Memoryless MLP (K=1) | 0.60 | 0.861 $\pm$ 0.012 | 0.854 [0.010] | 0.501 | 5.22 |
+
+## Table S8: Exp 5b — Epistemic POMDP Competitive Rivalry Sweep ($p_{\mathrm{shock}} = 0.35, L = 4.0$)
+
+| Architecture | $\lambda$ | Output / Rigid 1:1 (Mean $\pm$ SD) | Output / Rigid 1:1 (Med [IQR]) | Spec. Idx | Trades/Ep |
+|---|---:|---:|---:|---:|---:|
+| Full-Obs MLP (Upper Bound) | -0.50 | 1.035 $\pm$ 0.004 | 1.033 [0.005] | 0.871 | 11.89 |
+| Full-Obs MLP (Upper Bound) | +0.00 | 1.030 $\pm$ 0.007 | 1.028 [0.004] | 0.860 | 9.92 |
+| Full-Obs MLP (Upper Bound) | +0.25 | 1.003 $\pm$ 0.021 | 1.007 [0.018] | 0.803 | 16.43 |
+| Full-Obs MLP (Upper Bound) | +0.50 | 0.953 $\pm$ 0.025 | 0.952 [0.034] | 0.726 | 13.25 |
+| Full-Obs MLP (Upper Bound) | +0.75 | 0.874 $\pm$ 0.020 | 0.871 [0.022] | 0.587 | 8.48 |
+| Full-Obs MLP (Upper Bound) | +0.90 | 0.840 $\pm$ 0.016 | 0.840 [0.009] | 0.518 | 6.70 |
+| Full-Obs MLP (Upper Bound) | +1.00 | 0.816 $\pm$ 0.007 | 0.816 [0.006] | 0.479 | 4.95 |
+| Recurrent GRU-PPO | -0.50 | 0.951 $\pm$ 0.008 | 0.955 [0.010] | 0.723 | 9.33 |
+| Recurrent GRU-PPO | +0.00 | 0.912 $\pm$ 0.013 | 0.915 [0.014] | 0.653 | 6.25 |
+| Recurrent GRU-PPO | +0.25 | 0.834 $\pm$ 0.020 | 0.833 [0.034] | 0.509 | 4.33 |
+| Recurrent GRU-PPO | +0.50 | 0.824 $\pm$ 0.010 | 0.821 [0.013] | 0.475 | 5.30 |
+| Recurrent GRU-PPO | +0.75 | 0.793 $\pm$ 0.012 | 0.797 [0.011] | 0.431 | 2.78 |
+| Recurrent GRU-PPO | +0.90 | 0.782 $\pm$ 0.012 | 0.773 [0.018] | 0.408 | 2.05 |
+| Recurrent GRU-PPO | +1.00 | 0.779 $\pm$ 0.005 | 0.780 [0.008] | 0.397 | 1.79 |
+| Frame-Stacked MLP (K=3) | -0.50 | 0.959 $\pm$ 0.013 | 0.960 [0.019] | 0.735 | 9.34 |
+| Frame-Stacked MLP (K=3) | +0.00 | 0.893 $\pm$ 0.021 | 0.897 [0.026] | 0.619 | 5.64 |
+| Frame-Stacked MLP (K=3) | +0.25 | 0.837 $\pm$ 0.006 | 0.836 [0.006] | 0.509 | 4.91 |
+| Frame-Stacked MLP (K=3) | +0.50 | 0.821 $\pm$ 0.006 | 0.820 [0.010] | 0.475 | 4.78 |
+| Frame-Stacked MLP (K=3) | +0.75 | 0.805 $\pm$ 0.006 | 0.806 [0.009] | 0.444 | 3.66 |
+| Frame-Stacked MLP (K=3) | +0.90 | 0.792 $\pm$ 0.011 | 0.787 [0.018] | 0.420 | 2.99 |
+| Frame-Stacked MLP (K=3) | +1.00 | 0.784 $\pm$ 0.006 | 0.785 [0.008] | 0.407 | 2.27 |
+| Memoryless MLP (K=1) | -0.50 | 0.932 $\pm$ 0.008 | 0.931 [0.010] | 0.677 | 10.37 |
+| Memoryless MLP (K=1) | +0.00 | 0.904 $\pm$ 0.020 | 0.910 [0.002] | 0.627 | 9.87 |
+| Memoryless MLP (K=1) | +0.25 | 0.857 $\pm$ 0.032 | 0.872 [0.048] | 0.539 | 7.70 |
+| Memoryless MLP (K=1) | +0.50 | 0.805 $\pm$ 0.003 | 0.805 [0.002] | 0.438 | 4.42 |
+| Memoryless MLP (K=1) | +0.75 | 0.795 $\pm$ 0.007 | 0.792 [0.004] | 0.416 | 3.66 |
+| Memoryless MLP (K=1) | +0.90 | 0.790 $\pm$ 0.004 | 0.790 [0.002] | 0.408 | 2.68 |
+| Memoryless MLP (K=1) | +1.00 | 0.776 $\pm$ 0.007 | 0.777 [0.008] | 0.375 | 1.25 |
+
+## Table S9: Exp 5c — Mechanistic Hidden-State Role Decoding Probe ($p_{\mathrm{shock}} = 0.35, \lambda = 0.00$)
+
+| Architecture | $t = 0$ Accuracy | Post-Discovery All States ($t \ge 2$) | Post-Discovery Silent Zero-Cue States ($t \ge 2$) |
+|---|---:|---:|---:|
+| Recurrent GRU-PPO | 0.506 | 0.854 $\pm$ 0.020 | 0.817 $\pm$ 0.025 |
+| Frame-Stacked MLP (K=3) | 0.506 | 0.813 $\pm$ 0.032 | 0.698 $\pm$ 0.016 |
+| Memoryless MLP (K=1) | 0.506 | 0.792 $\pm$ 0.030 | 0.564 $\pm$ 0.050 |
