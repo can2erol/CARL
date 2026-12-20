@@ -91,3 +91,23 @@ composing exact masked joint action logits via:
 $$\mathcal{L}(g, \text{NONE}, v) = \ell_{\text{gather}}[g] + \ell_{\text{type}}[0] + \ell_{\text{resp}}[v],$$
 $$\mathcal{L}(g, (\tau, q_g, q_r), v) = \ell_{\text{gather}}[g] + \ell_{\text{type}}[\tau] + \ell_{\text{give}}[q_g] + \ell_{\text{req}}[q_r] + \ell_{\text{resp}}[v], \qquad \tau \in \{1, 2\},$$
 followed by exact valid-action masking $\pi_\theta(a \mid s) = \text{Softmax}_{\mathcal{A}_{\text{valid}}(s)}(\mathcal{L}(a))$.
+
+
+---
+
+## S5. Epistemic POMDP, Markov Supply Droughts, & Hidden-State Linear Probe (`Exp 5`)
+
+### S5.1 Zero-Leakage Epistemic Observation & Stationary Two-State Markov Droughts
+In `partial_obs=True` mode ($N = 2$, `"open"` menu, $|\mathcal{A}| = 28$), specialist roles randomize uniformly at `reset()`, and agent $i$ observes only the 10-dimensional instantaneous ego sensor vector:
+$$o_{i,t} = \left[\frac{I_{i,\text{W},t}}{10},\; \frac{I_{i,\text{S},t}}{10},\; \frac{T - t}{T},\; \text{one\_hot}(m_{-i,t}) \in \{0,1\}^7\right] \in \mathbb{R}^{10},$$
+omitting $(\pi_i, \pi_{-i}, I_{-i,t}, h_{i,t}, h_{-i,t}, m_{i,t})$. The POMDP action mask $M_{\text{POMDP}}(o_{i,t})$ replaces $\pi_{i,g}$ with the role-agnostic upper bound $1 + \kappa$ and checks all ego-affordable candidate prior offers, ensuring $o_{i,t}^{(A)} = o_{i,t}^{(B)} \implies M_{\text{POMDP}}(o_{i,t}^{(A)}) = M_{\text{POMDP}}(o_{i,t}^{(B)})$ (zero bits of hidden role or counterparty inventory leaked through action masking).
+
+Independently per agent, gathering is modulated by a stationary two-state Markov drought chain $d_{i,t} \in \{0, 1\}$ ($+0$ yield when $d_{i,t} = 1$) initialized at $P(d_{i,0} = 1) = p_{\text{shock}}$ with transition rates:
+$$q_{1 \to 0} = \frac{1}{L}, \qquad q_{0 \to 1} = \frac{p_{\text{shock}}}{1 - p_{\text{shock}}}\, q_{1 \to 0} \qquad (L = 4.0 \text{ steps}),$$
+preserving exact marginal shock rate $P(d_{i,t} = 1) = p_{\text{shock}}$ at every step $t$ while creating multi-step drought spells that drain $I_{i,t} \to (0, 0)$ and clear incoming quotes $m_{-i,t} \to \text{NONE}$. By Jensen's inequality on concave Leontief construction $\min(\cdot, \cdot)$, rigid $100\%$ specialization ($f = 1$) suffers stochastic supply bottlenecking $\mathbb{E}[\min(W_{\text{tot}}, S_{\text{tot}})] < (1 - p_{\text{shock}})(1 + \kappa)T$ for $p_{\text{shock}} \in (0, 1)$, allowing state-conditioned drought hedging (`Full-Obs MLP`, $f \approx 0.81\text{--}0.90$) to exceed $1.00$ normalized rigid-specialization output ($1.01\text{--}1.03$).
+
+### S5.2 Sequence Architectures & Newton-IRLS Hidden-State Linear Probe
+- **`Memoryless MLP (K=1)`:** $2 \times 64$ `Tanh` MLP acting strictly on $o_{i,t} \in \mathbb{R}^{10}$.
+- **`Frame-Stacked MLP (K=3)`:** $2 \times 64$ `Tanh` MLP acting on the last 3 tuples $(o_{i,\tau}, \phi_{\text{act}}(a_{i,\tau-1}))_{\tau=t-2}^t \in \mathbb{R}^{63}$.
+- **`Recurrent GRU-PPO`:** `Linear(21 -> 64) -> Tanh -> GRU(64 -> 64) -> Linear(64 -> 28)` actor and critic updated via full-episode BPTT over shuffled 6-episode sequence minibatches ($240$ steps).
+- **Mechanistic Linear Probe (`scripts/eval_pomdp_probe.py`):** Freezes trained checkpoints at $p_{\text{shock}} = 0.35, \lambda = 0$, extracts $h_{i,t} \in \mathbb{R}^{64}$ across $500$ train and $500$ disjoint test episodes, and solves $L_2$-regularized ($\alpha = 10^{-2}$) logistic regression predicting $z_i = \mathbb{I}[\text{role}_i = \text{Stone}]$ at each step $t \in \{0, \dots, 39\}$ both overall and conditioned on zero-cue states ($I_{i,t} = (0,0), m_{-i,t} = \text{NONE}$).
