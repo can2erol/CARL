@@ -20,6 +20,9 @@
 
 \input{math_commands.tex}
 
+% Margins tightened from the style file's (sides 1.5in -> 1.3in, top/bottom 1in -> 0.85in)
+\AtBeginDocument{\newgeometry{textwidth=5.9in,textheight=9.3in,top=0.85in,headheight=12pt,headsep=25pt,footskip=30pt}}
+
 \title{CARL: Collaborative Agent Reinforcement Learning}
 
 \author{
@@ -66,14 +69,14 @@ In the fifth experiment, the agents do not know which resource they are better a
 
 \begin{figure}[!b]
   \centering
-  \includegraphics[width=\linewidth]{figs/fig_open_market.pdf}
+  \includegraphics[width=0.64\linewidth]{figs/fig_open_market.pdf}
   \caption{Open menu: (a) efficiency and (b) completed trades per episode as competition $\lambda$ grows. Lines are medians over 5 seeds and shading is the interquartile range. Ticks on the right mark the cooperative maximum (1.00) and autarky (0.65).}
   \label{fig:open}
 \end{figure}
 
 \begin{figure}[!b]
   \centering
-  \includegraphics[width=0.88\linewidth]{figs/fig_staircase.pdf}
+  \includegraphics[width=0.60\linewidth]{figs/fig_staircase.pdf}
   \caption{Single-price menus (PPO): (a) trades per episode and (b) efficiency against $\lambda$. Triangles on the x-axis mark the predicted cutoff $\lambda^*$ for each price. Medians over 5 seeds, with interquartile range shaded.}
   \label{fig:staircase}
 \end{figure}
