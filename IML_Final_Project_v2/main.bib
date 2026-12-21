@@ -1,0 +1,233 @@
+@STRING{confICML = "Proc. Int. Conf. on Machine Learning (ICML)"}
+@STRING{confICLR = "Int. Conf. on Learning Representations (ICLR)"}
+@STRING{confNEU = "Proc. Advances in Neural Information Processing Systems (NeurIPS)"}
+@STRING{confAAAI = "Proc. AAAI Conf. on Artificial Intelligence"}
+@STRING{confAAMAS = "Proc. Int. Conf. on Autonomous Agents and Multiagent Systems (AAMAS)"}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% Template placeholder examples (kept so template sample lines compile cleanly;
+% safe to delete once you replace the template placeholder text in main.tex)
+
+@article{hochreiter1997long,
+  author  = {Hochreiter, Sepp and Schmidhuber, J{\"u}rgen},
+  journal = {Neural Computation},
+  number  = {8},
+  pages   = {1735--1780},
+  title   = {Long Short-Term Memory},
+  volume  = {9},
+  year    = {1997},
+}
+
+@inproceedings{trafo,
+  author    = {Vaswani, Ashish and Shazeer, Noam and Parmar, Niki and
+               Uszkoreit, Jakob and Jones, Llion and Gomez, Aidan N and
+               Kaiser, {\L}ukasz and Polosukhin, Illia},
+  booktitle = confNEU,
+  pages     = {5998--6008},
+  title     = {Attention is All You Need},
+  year      = {2017},
+}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% 1. Economic Theory, Markov Games & Social Dilemmas
+
+@book{ricardo1817principles,
+  author    = {Ricardo, David},
+  title     = {On the Principles of Political Economy, and Taxation},
+  publisher = {John Murray},
+  address   = {London},
+  year      = {1817},
+}
+
+@inproceedings{littman1994markov,
+  author    = {Littman, Michael L.},
+  title     = {Markov Games as a Framework for Multi-Agent Reinforcement Learning},
+  booktitle = confICML,
+  pages     = {157--163},
+  year      = {1994},
+}
+
+@article{fehr1999theory,
+  author  = {Fehr, Ernst and Schmidt, Klaus M.},
+  title   = {A Theory of Fairness, Competition, and Cooperation},
+  journal = {The Quarterly Journal of Economics},
+  volume  = {114},
+  number  = {3},
+  pages   = {817--868},
+  year    = {1999},
+}
+
+@inproceedings{leibo2017multi,
+  author    = {Leibo, Joel Z. and Zambaldi, Vinicius and Lanctot, Marc and Marecki, Janusz and Graepel, Thore},
+  title     = {Multi-Agent Reinforcement Learning in Sequential Social Dilemmas},
+  booktitle = confAAMAS,
+  pages     = {464--473},
+  year      = {2017},
+}
+
+@article{zheng2022ai,
+  author  = {Zheng, Stephan and Trott, Alexander and Srinivasa, Sunil and Parkes, David C. and Socher, Richard},
+  title   = {The {AI} Economist: Taxation Policy Design via Two-Level Deep Multiagent Reinforcement Learning},
+  journal = {Science Advances},
+  volume  = {8},
+  number  = {18},
+  pages   = {eabk2607},
+  year    = {2022},
+}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% 2. Core RL Paradigms (REINFORCE, DQN / Double DQN, PPO / GAE)
+
+@article{williams1992simple,
+  author  = {Williams, Ronald J.},
+  title   = {Simple Statistical Gradient-Following Algorithms for Connectionist Reinforcement Learning},
+  journal = {Machine Learning},
+  volume  = {8},
+  number  = {3--4},
+  pages   = {229--256},
+  year    = {1992},
+}
+
+@book{sutton2018reinforcement,
+  author    = {Sutton, Richard S. and Barto, Andrew G.},
+  title     = {Reinforcement Learning: An Introduction},
+  edition   = {2nd},
+  publisher = {MIT Press},
+  year      = {2018},
+}
+
+@article{mnih2015human,
+  author  = {Mnih, Volodymyr and Kavukcuoglu, Koray and Silver, David and Rusu, Andrei A. and Veness, Joel and Bellemare, Marc G. and Graves, Alex and Riedmiller, Martin and Fidjeland, Andreas K. and Ostrovski, Georg and others},
+  title   = {Human-Level Control through Deep Reinforcement Learning},
+  journal = {Nature},
+  volume  = {518},
+  number  = {7540},
+  pages   = {529--533},
+  year    = {2015},
+}
+
+@inproceedings{hasselt2016deep,
+  author    = {Van Hasselt, Hado and Guez, Arthur and Silver, David},
+  title     = {Deep Reinforcement Learning with Double {Q}-Learning},
+  booktitle = confAAAI,
+  volume    = {30},
+  year      = {2016},
+}
+
+@inproceedings{schulman2015high,
+  author    = {Schulman, John and Moritz, Philipp and Levine, Sergey and Jordan, Michael and Abbeel, Pieter},
+  title     = {High-Dimensional Continuous Control Using Generalized Advantage Estimation},
+  booktitle = confICLR,
+  year      = {2016},
+}
+
+@article{schulman2017proximal,
+  author  = {Schulman, John and Wolski, Filip and Dhariwal, Prafulla and Radford, Alec and Klimov, Oleg},
+  title   = {Proximal Policy Optimization Algorithms},
+  journal = {arXiv preprint arXiv:1707.06347},
+  year    = {2017},
+}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% 3. Multi-Agent Non-Stationarity, Action Masking, Factorization & Evaluation
+
+@inproceedings{tan1993multi,
+  author    = {Tan, Ming},
+  title     = {Multi-Agent Reinforcement Learning: Independent vs.\ Cooperative Agents},
+  booktitle = confICML,
+  pages     = {330--337},
+  year      = {1993},
+}
+
+@inproceedings{foerster2017stabilising,
+  author    = {Foerster, Jakob and Nardelli, Nantas and Farquhar, Gregory and Afouras, Triantafyllos and Torr, Philip H. S. and Kohli, Pushmeet and Whiteson, Shimon},
+  title     = {Stabilising Experience Replay for Deep Multi-Agent Reinforcement Learning},
+  booktitle = confICML,
+  pages     = {1146--1155},
+  year      = {2017},
+}
+
+@inproceedings{gupta2017cooperative,
+  author    = {Gupta, Jayesh K. and Egorov, Maxim and Kochenderfer, Mykel},
+  title     = {Cooperative Multi-Agent Control Using Deep Reinforcement Learning},
+  booktitle = {Autonomous Agents and Multiagent Systems (AAMAS Workshops)},
+  pages     = {66--83},
+  year      = {2017},
+}
+
+@inproceedings{hu2020other,
+  author    = {Hu, Hengyuan and Lerer, Adam and Peysakhovich, Alex and Foerster, Jakob},
+  title     = {``{Other-Play}'' for Zero-Shot Coordination},
+  booktitle = confICML,
+  pages     = {4399--4410},
+  year      = {2020},
+}
+
+@inproceedings{huang2022closer,
+  author    = {Huang, Shengyi and Onta{\~n}{\'o}n, Santiago},
+  title     = {A Closer Look at Invalid Action Masking in Policy Gradient Algorithms},
+  booktitle = {Proc. Int. FLAIRS Conf.},
+  volume    = {35},
+  year      = {2022},
+}
+
+@inproceedings{tavakoli2018action,
+  author    = {Tavakoli, Arash and Pardo, Fabio and Kormushev, Petar},
+  title     = {Action Branching Architectures for Deep Reinforcement Learning},
+  booktitle = confAAAI,
+  volume    = {32},
+  year      = {2018},
+}
+
+@inproceedings{agarwal2021deep,
+  author    = {Agarwal, Rishabh and Schwarzer, Max and Castro, Pablo Samuel and Courville, Aaron C. and Bellemare, Marc},
+  title     = {Deep Reinforcement Learning at the Edge of the Statistical Precipice},
+  booktitle = confNEU,
+  volume    = {34},
+  pages     = {29304--29320},
+  year      = {2021},
+}
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% 4. Partial Observability (POMDP), Recurrent Sequence RL & Linear Representation Probes
+
+@inproceedings{cho2014learning,
+  author    = {Cho, Kyunghyun and van Merri{\"e}nboer, Bart and Gulcehre, Caglar and Bahdanau, Dzmitry and Bougares, Fethi and Schwenk, Holger and Bengio, Yoshua},
+  title     = {Learning Phrase Representations using {RNN} Encoder--Decoder for Statistical Machine Translation},
+  booktitle = {Proc. Conf. on Empirical Methods in Natural Language Processing (EMNLP)},
+  pages     = {1724--1734},
+  year      = {2014},
+}
+
+@inproceedings{hausknecht2015deep,
+  author    = {Hausknecht, Matthew and Stone, Peter},
+  title     = {Deep Recurrent {Q}-Learning for Partially Observable {MDPs}},
+  booktitle = {AAAI Fall Symposium Series},
+  year      = {2015},
+}
+
+@inproceedings{ni2022recurrent,
+  author    = {Ni, Tianwei and Eysenbach, Benjamin and Salakhutdinov, Ruslan},
+  title     = {Recurrent Model-Free {RL} Is a Strong Baseline for Many {POMDPs}},
+  booktitle = confICML,
+  pages     = {16691--16723},
+  year      = {2022},
+}
+
+@inproceedings{alain2017understanding,
+  author    = {Alain, Guillaume and Bengio, Yoshua},
+  title     = {Understanding Intermediate Layers Using Linear Classifier Probes},
+  booktitle = {Int. Conf. on Learning Representations (ICLR) Workshop Track},
+  year      = {2017},
+}
+
+@article{green1984noncooperative,
+  author  = {Green, Edward J. and Porter, Robert H.},
+  title   = {Noncooperative Collusion under Imperfect Price Information},
+  journal = {Econometrica},
+  volume  = {52},
+  number  = {1},
+  pages   = {87--100},
+  year    = {1984},
+}

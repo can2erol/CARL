@@ -1,0 +1,320 @@
+\documentclass{article}
+\PassOptionsToPackage{numbers, compress}{natbib}
+
+\usepackage[main, final]{cpsc_7770}
+
+\usepackage[utf8]{inputenc} % allow utf-8 input
+\usepackage[T1]{fontenc}    % use 8-bit T1 fonts
+\usepackage{hyperref}       % hyperlinks
+\usepackage{url}            % simple URL typesetting
+\usepackage{booktabs}       % professional-quality tables
+\usepackage{amsfonts}       % blackboard math symbols
+\usepackage{nicefrac}       % compact symbols for 1/2, etc.
+\usepackage{microtype}      % microtypography
+\usepackage{xcolor}         % colors
+\usepackage{graphicx}       % figures
+\usepackage{enumitem}
+
+\definecolor{darkblue}{rgb}{0, 0, 0.5}
+\hypersetup{colorlinks=true, citecolor=darkblue, linkcolor=darkblue, urlcolor=darkblue}
+
+\input{math_commands.tex}
+
+\title{CARL: Collaborative Agent Reinforcement Learning}
+
+\author{
+ \textbf{Can Erol} \and
+ \textbf{Sohan Bendre} \and
+ \textbf{Cutter Renowden}
+}
+
+\begin{document}
+
+\maketitle
+
+\section{Problem Statement}
+
+In economics, there is an idea of comparative advantage \citep{ricardo1817principles} that says two producers can experience mutualistic gain by specializing in one thing and trading for the other. We were curious whether agents trained via reinforcement learning could independently learn the same principles without being guided. In our game, agents are trained to build homes that require both wood and stone. In our toy environment, one agent gathers wood twice as fast as stone, and the other gathers stone twice as fast as wood. Intuition says that both agents should trade, but the agents are trained to maximize their own rewards.
+
+We also make the agents compete by introducing a parameter $\lambda$ that lowers each agent's reward by $\lambda$ for every house its partner builds. We can calculate the value of $\lambda$ at which each kind of trade stops being worth it, which lets us see whether the agents act optimally.
+
+\section{Data Used}
+
+No external data was used in the project. All data was from our NumPy simulation (Appendix~\ref{app:env}). Each episode of the game lasts 40 steps, and each training run uses 500{,}000 environment steps (12{,}500 episodes), and every setting is trained with 5 seeds. Each policy is evaluated on the same 1{,}000 fixed-seed episodes. We ran 1{,}005 training runs: 765 for the main experiments and 240 for an extension (Appendix~\ref{app:pomdp}). 
+
+\section{Methods and Approach}
+
+\paragraph{Game.} Each step, an agent makes three choices at once: it picks a resource to gather and acquire immediately, may propose an offer to the other agent (for example, 3 wood for 2 stone) that its partner can accept on the next step, and responds to an outstanding offer (accept or decline). Houses are built automatically when resources are satisfied. As mentioned, one agent has a comparative advantage in wood, gathering 2 wood per step or 1 stone per step, and the other agent harvests either 2 stone or 1 wood per step. An agent's reward is $r_i = \Delta h_i - \lambda \Delta h_j$, where $\Delta h$ counts houses built that step. With $\lambda < 0$ each agent benefits from its partner building homes, with $\lambda = 0$ the agents act in their own best interest irrespective of the other, and with $\lambda = 1$ each agent values the number of extra homes built compared to the other. We restricted $\lambda$ to be in the range of $[-1,1]$, inclusive.
+
+\paragraph{Metric.} Efficiency is measured as the number of houses built divided by 80, which is the maximum number of homes built assuming total cooperation. As a baseline, we also compute autarky, which is what happens when the agents never trade and each one has to build every house by itself. The best an agent can do alone is split its time so it ends up with equal amounts of wood and stone. For the wood specialist, that means gathering wood about a third of the time and stone the rest. This gives 26 houses each, or 52 total, for an efficiency of 0.65. An agent that picks random valid actions does slightly worse, at 0.63. Therefore, an observed efficiency above 0.65 signals that the agents are benefiting from trade.
+\paragraph{Theory.}  For the wood specialist, one wood costs half a step and one stone costs a whole step. For the stone specialist, one stone costs half a step and one wood costs a whole step. Assume the wood specialist gives 1 wood for  $p$ stone. The wood specialist gives up half a step of work and gets back stone that would have taken $p$ steps, so it saves $p - \tfrac{1}{2}$ steps. The stone specialist gets a wood that would have cost it a full step and gives up $p$ stone that took it $\tfrac{p}{2}$ steps, so it saves $1 - \tfrac{p}{2}$ steps. With $\lambda = 0$, any value between $\tfrac{1}{2}$ and 2 is advantageous for the agents. However, as $\lambda$ increases, the range of beneficial trades gets smaller. Since an agent now loses $\lambda$ for every bit of progress its partner makes, it only wants a trade if its own saving is bigger than $\lambda$ times its partner's saving. For example, at 3:2 ($p = \tfrac{3}{2}$) the wood specialist saves 1 step but the stone specialist saves only $\tfrac{1}{4}$, so the stone specialist refuses once $\lambda$ passes the cutoff $\lambda^* = 0.25$. The same calculation gives $\lambda^* = 0.50$ for 5:4 and $\lambda^* = 1$ for 1:1 (Appendix~\ref{app:theory}).
+
+\paragraph{Learners.} We investigate and compare PPO \citep{schulman2017proximal}, REINFORCE with a learned baseline \citep{williams1992simple}, and Double DQN \citep{hasselt2016deep}. Each agent trains their own model. Therefore, the other agent's actions are part of the randomly changing environment in the perspective of each agent. The multi-layer perceptron (MLP) and hyperparameters used for training were held fixed (Table~\ref{tab:hyper}).
+
+\paragraph{Experiments.} We ran five sets of experiments. (1) In the main setting, agents pick from a short menu of offers: 1 wood for 1 stone, or 3 of one resource for 2 of the other, in either direction. We trained all three algorithms on this menu at 17 values of $\lambda$ between $-1$ and $1$. (2) To test the theory's cutoffs directly, we gave PPO agents a menu with only one price (3:2, 5:4, or 1:1) and trained them at 15 values of $\lambda$. (3) We ran three checks: a version where neither agent has an advantage, so trading should not help; a version where both agents share one network; and a market with three agents, two that are good at wood and one that is good at stone. (4) We let agents offer any amount from 1 to 5 of one resource for 1 to 5 of the other, which gives 204 possible actions per step. A regular (flat) PPO has to learn a separate score for each of the 204 actions, so we also tried a factored PPO that scores each part of the action (what to gather, how much to give, how much to ask for) separately and adds them up \citep{tavakoli2018action}. (5) Finally, we hid each agent's role from it and added random droughts, where gathering gives nothing for a few steps (Appendix~\ref{app:pomdp}).
+
+\begin{figure}[!b]
+  \centering
+  \includegraphics[width=\linewidth]{figs/fig_open_market.pdf}
+  \caption{Open menu: (a) efficiency and (b) completed trades per episode as competition $\lambda$ grows. Lines are medians over 5 seeds and shading is the interquartile range. Ticks on the right mark the cooperative maximum (1.00) and autarky (0.65).}
+  \label{fig:open}
+\end{figure}
+
+\begin{figure}[!b]
+  \centering
+  \includegraphics[width=0.88\linewidth]{figs/fig_staircase.pdf}
+  \caption{Single-price menus (PPO): (a) trades per episode and (b) efficiency against $\lambda$. Triangles on the x-axis mark the predicted cutoff $\lambda^*$ for each price. Medians over 5 seeds, with interquartile range shaded.}
+  \label{fig:staircase}
+\end{figure}
+
+\section{Results and Conclusion}
+
+Unless we say otherwise, numbers below are medians over the 5 seeds. At $\lambda = 0$, all three algorithms learned to specialize and trade on their own (Fig.~\ref{fig:open}). PPO and REINFORCE reached an efficiency of 1.00, meaning they built every possible house, and Double DQN reached 0.96. PPO learned the fastest, getting there in about 120k steps (Fig.~\ref{fig:curves}). Trading also held up well under competition. PPO stayed at 1.00 all the way up to $\lambda = 0.85$ and only dropped to 0.97 at $\lambda = 0.95$, while Double DQN started falling off earlier (0.88 at $\lambda = 0.85$). At $\lambda = 1$, where only beating the partner matters, every algorithm ended up close to autarky (0.65--0.70), which is what the theory predicts.
+
+The prices the agents settled on also matched the theory. With the open menu and $\lambda \le 0$, many runs ended up trading at 3:2, which splits the 80 houses unevenly, 48 to 32. Once $\lambda$ passes 0.25, the 3:2 cutoff, the agent on the losing end stops accepting these trades. Almost every trade is then 1:1 and the houses are split evenly (Fig.~\ref{fig:pricemix}). The single-price menus test this more directly (Fig.~\ref{fig:staircase}, Table~\ref{tab:staircase}). Trading collapsed between $\lambda = 0.15$ and 0.20 for the 3:2 menu (predicted 0.25), between 0.35 and 0.45 for 5:4 (predicted 0.50), and between 0.95 and 1.00 for 1:1 (predicted 1.00). The two uneven prices stopped a little early. Our guess is that close to the cutoff, the losing side gains so little from each trade that the learning signal is too weak to keep it trading.
+
+The checks also behaved the way we expected. When neither agent had an advantage, they still traded about 8 times per episode on average, but they built the same number of homes as they would alone, so these trades did nothing (Table~\ref{tab:kappa0}). We also paired agents with partners from a different training run that they had never played with. These pairs still reached 0.84--0.90 mean efficiency. The exception was REINFORCE playing with REINFORCE (0.74), most likely because different runs learned 3:2 trades that favor different sides. A wood agent used to getting 3 stone for 2 wood and a stone agent used to getting 3 wood for 2 stone each turn down the other's offer (Fig.~\ref{fig:structure}c). In the three-agent market, the stone producer mostly traded with just one of the two wood producers. On average it built 40--42 houses, its trading partner built 34--36, and the wood producer that was left out built 28--31 (Table~\ref{tab:three}). Unlike in the two-agent game, trading here survived even at $\lambda = 1$, because the two agents trading with each other both pull ahead of the third. In the 204-action game, factored PPO reached 0.99 at $\lambda = 0$ while flat PPO reached 0.87, although neither one was better at every $\lambda$. Almost all of factored PPO's trades (99--100\% on average) were at prices where both sides gain (Table~\ref{tab:unrestricted}). Finally, with hidden roles, an agent with memory (a recurrent network) kept better track of its own role. In states where its current observation gives no hint, a simple classifier could read the agent's role from the recurrent network's memory 82\% of the time on average, compared with 70\% for an agent that sees its last three steps and 56\% for one with no memory, where 50\% is chance (Appendix~\ref{app:pomdp}).
+
+Overall, independent RL agents learned to specialize and trade using only their own rewards. Under competition, they stopped trading at a given price close to where our simple step-counting argument says they should. The main limitations are that the game is small and that we only trained 5 seeds per setting. Our results are also not exactly reproducible across machines: when we re-ran flat PPO at $\lambda = 0$ locally with the same seeds, it reached 0.98 instead of 0.87. Natural next steps would be adding more agents and building bigger markets.
+
+\section*{Statement on AI Use}
+% Edit so this matches exactly what you did (e.g. add whether you discussed ideas with it).
+We used Claude Code (Anthropic) throughout the project. It helped write the simulator, training, and plotting code. It generated the figures and appendix tables from our result files and drafted the appendix derivations. It also drafted the text of this report, which we reviewed and edited. We checked every number in the text against our results.
+
+\clearpage
+\bibliography{main}
+\bibliographystyle{unsrtnat}
+
+\clearpage
+\appendix
+\renewcommand{\thefigure}{S\arabic{figure}}
+\renewcommand{\thetable}{S\arabic{table}}
+\setcounter{figure}{0}
+\setcounter{table}{0}
+
+\section{Environment}
+\label{app:env}
+
+\paragraph{Agents and production.}
+Two agents gather wood (W) and stone (S) for $T=40$ steps. With comparative advantage $\kappa \ge 0$, the wood specialist gathers $1+\kappa$ wood or $1$ stone per step, and the stone specialist gathers $1$ wood or $1+\kappa$ stone. Unless stated otherwise, $\kappa = 1$. A house uses one wood and one stone and is built automatically.
+
+\subsection{One step}
+\label{app:step}
+Each agent picks a compound action $a_{i,t} = (g, u, v)$: a resource to gather $g \in \{\mathrm{W}, \mathrm{S}\}$, an offer $u$ from the contract menu or \textsc{None}, and a response $v \in \{\textsc{Deny}, \textsc{Accept}\}$ to the partner's pending offer. The step runs in this order:
+\begin{enumerate}[nosep, leftmargin=1.5em]
+  \item \textbf{Resolve} offers posted at $t-1$ that the partner accepted, if both sides can still pay. Unaccepted offers expire.
+  \item \textbf{Gather}: $I_{i,g} \leftarrow I_{i,g} + \pi_{i,g}$, where $\pi_{i,g}$ is the agent's productivity for $g$.
+  \item \textbf{Build}: $\Delta h_i = \lfloor \min(I_{i,\mathrm{W}}, I_{i,\mathrm{S}}) \rfloor$ houses; both inventories drop by $\Delta h_i$.
+  \item \textbf{Post} the new offer $u$ for resolution at $t+1$ if $t < T-1$ and the agent holds the resources it is offering.
+  \item \textbf{Reward} (for $N$ agents, $\lambda \in [-1, 1]$):
+  \begin{equation}
+    r_{i,t} = \Delta h_{i,t} - \frac{\lambda}{N-1} \sum_{j \ne i} \Delta h_{j,t}.
+    \label{eq:reward}
+  \end{equation}
+\end{enumerate}
+$\lambda = 0$ is pure self-interest, $\lambda > 0$ penalizes the partner's progress, and $\lambda < 0$ rewards it. Resolving before gathering means agents trade out of last step's leftover inventory, and what they receive combines with this step's gather before building. If offers were resolved after gathering instead, two specialists who have just gathered $(2\mathrm{W}, 0\mathrm{S})$ and $(0\mathrm{W}, 2\mathrm{S})$ and accept each other's 1:1 offers would swap both units and end at $(0\mathrm{W}, 2\mathrm{S})$ and $(2\mathrm{W}, 0\mathrm{S})$. They would build zero houses instead of two.
+
+\paragraph{Contract menus and action counts.}
+An offer gives $q_{\text{give}}$ units of one resource for $q_{\text{req}}$ units of the other. The price $p$ is quoted in stone per wood.
+\begin{center}
+\small
+\begin{tabular}{@{}lp{6.4cm}l@{}}
+\toprule
+Menu & Offers besides \textsc{None} & $|\mathcal{A}|$ \\
+\midrule
+Open ($N=2$) & 1W:1S, 1S:1W, 3W:2S, 2S:3W, 2W:3S, 3S:2W & $2 \times 7 \times 2 = 28$ \\
+One price ($N=2$) & the 1:1 pair, the four 5:4 offers, or the four 3:2 offers & 12, 20, 20 \\
+Three agents & 1W:1S, 1S:1W, 2W:1S, 1S:2W to either partner & $2 \times 9 \times 3 = 54$ \\
+Unrestricted ($N=2$) & any $q_{\text{give}}{:}q_{\text{req}}$ with $q \in \{1,\dots,5\}$, either resource & $2 \times 51 \times 2 = 204$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Observations and masking.}
+For $N=2$, each agent sees a 25-dimensional vector: both inventories ($/10$), both productivity pairs ($/2$), both house counts ($/40$), remaining time $(T-t)/T$, and one-hot codes of the partner's and its own pending offer. Including its own pending offer keeps the observation Markov: an offer has no effect until the next step, so without it a one-step TD target could not tell an offer apart from \textsc{None}. With $N=3$ the vector has 35 entries. The unrestricted menu encodes offers as raw quantities ($/5$), which gives 21 entries. Invalid actions get logit $-10^9$. \textsc{Accept} is valid only if an affordable offer is pending, and an offer is valid only if $t < T-1$ and the agent can afford it after this step's gather and build.
+
+\section{Theory}
+\label{app:theory}
+
+\begin{proposition}[Autarky vs.\ specialization]
+\label{prop:ceiling}
+Without trade, an agent that spends a fraction $f$ of its steps on its strong resource builds $\min((1+\kappa)f,\, 1-f)$ houses per step. This is maximized at $f^* = 1/(2+\kappa)$, giving $h_{\mathrm{aut}} = (1+\kappa)/(2+\kappa)$. If both agents specialize fully and swap at $p=1$, each builds $h_{\mathrm{spec}} = (1+\kappa)/2$ per step, so $h_{\mathrm{spec}}/h_{\mathrm{aut}} = 1 + \kappa/2$.
+\end{proposition}
+\begin{proof}
+$\min((1+\kappa)f, 1-f)$ peaks where the two terms are equal, $(1+\kappa)f^* = 1 - f^*$. Under specialization each agent produces $1+\kappa$ units of its strong resource per step and trades half of them one-for-one.
+\end{proof}
+At $\kappa = 1$ and $T = 40$, integer effects give 26 houses per agent under autarky and 40 under 1:1 specialization (scripted policies in \texttt{carl/baselines.py}). Hence autarky efficiency is $52/80 = 0.65$. At $\kappa = 0$ both give 20 houses per agent, so trade has nothing to offer.
+
+\begin{proposition}[Profitable price window]
+\label{prop:window}
+Let the wood specialist give 1 wood for $p$ stone, with $c = 1+\kappa$. Measured in gathering steps saved, the wood specialist gains $g_W(p) = p - 1/c$ and the stone specialist gains $g_S(p) = 1 - p/c$. Under reward~(\ref{eq:reward}) with $N=2$, both prefer the trade to autarky iff $g_W - \lambda g_S > 0$ and $g_S - \lambda g_W > 0$, i.e.
+\begin{equation}
+  p_{\min}(\lambda) = \frac{1 + \lambda c}{c + \lambda} \;<\; p \;<\; \frac{c + \lambda}{1 + \lambda c} = p_{\max}(\lambda).
+  \label{eq:window}
+\end{equation}
+\end{proposition}
+\begin{proof}
+$g_W - \lambda g_S > 0 \iff p(1 + \lambda/c) > \lambda + 1/c \iff p > p_{\min}$, since $c + \lambda > 0$. Likewise, $g_S - \lambda g_W > 0 \iff p(1/c + \lambda) < 1 + \lambda/c \iff p < p_{\max}$ when $1 + \lambda c > 0$. At $\lambda = 1$, $p_{\min} = p_{\max} = 1$ and the window is empty.
+\end{proof}
+With $c = 2$, the window is $\frac{1+2\lambda}{2+\lambda} < p < \frac{2+\lambda}{1+2\lambda}$. Solving $p_{\max}(\lambda^*) = p$ for $p > 1$, or $p_{\min}(\lambda^*) = p$ for $p < 1$, gives the cutoff above which a fixed price stops being profitable for the agent on the losing side:
+\begin{center}
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Contract & 3:2 ($p = 3/2$ or $2/3$) & 5:4 ($p = 5/4$ or $4/5$) & 1:1 ($p = 1$) \\
+\midrule
+$\lambda^*$ & $0.25$ & $0.50$ & $1.00$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Three agents.}
+Two wood specialists and one stone specialist at $\kappa = 1$. Let $x \in [0, 2]$ be the wood specialists' combined fraction of steps spent on wood, and $y \in [0,1]$ the stone specialist's fraction on stone. Total output is $W = 2x + (1-y)$ and $S = (2-x) + 2y$. Setting $W = S$ gives $x = (1+3y)/3$ and $\min(W,S) = 5/3 + y$. This is largest at $y = 1$, giving $8/3$ houses per step, or 106 over $T = 40$. This is the oracle in the 3-agent tables. With $N = 3$, reward~(\ref{eq:reward}) charges each agent $\lambda/2$ per rival house. Suppose a 1:1 trade gives each of its two parties one extra house and gives the excluded agent nothing. Each party then gains $1 - \tfrac{\lambda}{2}(1 + 0) > 0$ for every $\lambda \le 1$. So bilateral trade stays worthwhile even at $\lambda = 1$, unlike in the 2-agent game.
+
+\section{Learners and protocol}
+\label{app:algos}
+All learners use a $64 \times 64$ tanh MLP with orthogonal initialization, $\gamma = 0.99$, 500k environment steps (12,500 episodes) per run, and masking of invalid actions in both acting and learning \citep{huang2022closer}. Independent learners keep one network per agent with fixed roles \citep{tan1993multi}. The shared-network variant uses one network for both agents and randomizes roles each episode. Factored PPO \citep{tavakoli2018action} replaces the 204-way output head with 17 sub-logits (gather 2, offer type 3, give amount 5, request amount 5, response 2). The logit of a joint action is the sum of its parts.
+
+\begin{table}[h]
+\centering
+\caption{Hyperparameters (identical for every setting).}
+\label{tab:hyper}
+\footnotesize
+\begin{tabular}{@{}lp{3.3cm}p{3.3cm}p{3.3cm}@{}}
+\toprule
+ & PPO \citep{schulman2017proximal} & REINFORCE + baseline \citep{williams1992simple} & Double DQN \citep{hasselt2016deep} \\
+\midrule
+Learning rate (Adam) & $5\times10^{-4}$ & $10^{-3}$ (policy and value) & $5\times10^{-4}$ \\
+Batch & 1,280 steps; 4 epochs, minibatch 256 & 32 episodes; 1 policy + 4 value steps & replay 50k (2k warm-up); batch 128 every 4 steps \\
+Targets & GAE $\lambda_{\text{GAE}} = 0.95$ \citep{schulman2015high}; clip 0.2 & Monte Carlo returns & Polyak $\tau = 0.005$; Huber loss \\
+Exploration & entropy 0.01 & entropy 0.01 & $\epsilon$: $1.0 \to 0.05$ over 300k steps \\
+Grad.\ norm clip & 0.5 & 0.5 & 10 \\
+Evaluation policy & sample from $\pi$ & sample from $\pi$ & greedy \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Evaluation.}
+Each trained checkpoint plays 1,000 fixed-seed episodes. Efficiency is total houses divided by the oracle total (80 for $N=2$, 106 for $N=3$). The specialization index is the fraction of gather actions spent on the agent's strong resource (autarky: 0.35). Inequality is $|h_0 - h_1|/(h_0 + h_1)$. Every setting uses 5 training seeds. We report the median and interquartile range across seeds \citep{agarwal2021deep}, or the mean $\pm$ s.d.\ where marked.
+
+\section{Additional results}
+\label{app:results}
+
+\begin{figure}[h]
+  \centering
+  % Original first-draft chart (not yet restyled): raw learning-curve logs are not in the repo.
+  \includegraphics[width=\linewidth]{figs/orig_fig1_learning_curves.pdf}
+  \caption{Learning curves at $\lambda = 0$, open menu (median and IQR over 5 seeds; dots at 500k are individual seeds). (a) Independent learners. (b) Independent (solid) vs.\ shared-network (dashed) learners. Horizontal lines mark the oracle, autarky, and random levels.}
+  \label{fig:curves}
+\end{figure}
+
+\begin{table}[h]
+\centering
+\caption{Open menu, medians over 5 seeds (the data behind Fig.~\ref{fig:open}). Oracle efficiency is 1.00 and autarky is 0.65.}
+\label{tab:open}
+\small
+\input{tables/tab_open_market.tex}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{One-price menus (PPO). Predicted $\lambda^*$ comes from Eq.~(\ref{eq:window}). ``Observed collapse'' $(a, b]$ means that median trades are still at least half of the $\lambda=0$ level at $a$ and have fallen to at most 10\% of it by $b$, the next tested $\lambda$ where that holds.}
+\label{tab:staircase}
+\small
+\input{tables/tab_staircase.tex}
+\end{table}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=\linewidth]{figs/fig_price_mix.pdf}
+  \caption{Open menu: (a) share of completed trades made at 1:1 and (b) house inequality, against $\lambda$ (medians over 5 seeds). The triangle marks $\lambda^*_{3:2} = 0.25$. Above it, 3:2 trades are no longer profitable for both sides (Prop.~\ref{prop:window}).}
+  \label{fig:pricemix}
+\end{figure}
+
+\begin{table}[h]
+\centering
+\caption{Independent networks vs.\ one shared network: efficiency, mean $\pm$ s.d.\ over 5 seeds. Shared REINFORCE was run only at $\lambda = 0$.}
+\label{tab:shared}
+\small
+\input{tables/tab_shared.tex}
+\end{table}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=\linewidth]{figs/fig_market_structure.pdf}
+  \caption{(a) Three-agent market (PPO): houses per agent by role, mean $\pm$ s.d.\ over 5 seeds. The ``partner'' is whichever wood specialist built more. (b) Trades per episode at $\lambda = 0$ with ($\kappa = 1$) and without ($\kappa = 0$) comparative advantage. (c) Cross-play at $\lambda = 0$: mean efficiency when a wood agent from one training run is paired with a stone agent from a different run (pairs from the same run excluded; 500 episodes per pair).}
+  \label{fig:structure}
+\end{figure}
+
+\begin{table}[h]
+\centering
+\caption{Three-agent market (PPO, mean $\pm$ s.d.\ over 5 seeds). Efficiency is relative to the 106-house optimum. The last column is the share of trades at the monopolist-favoring 2:1 price.}
+\label{tab:three}
+\small
+\input{tables/tab_three_agent.tex}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{Control without comparative advantage ($\kappa = 0$, $\lambda = 0$). Efficiency 1.00 equals autarky here (20 houses per agent), so any trades are payoff-neutral.}
+\label{tab:kappa0}
+\small
+\input{tables/tab_kappa0.tex}
+\end{table}
+
+\begin{figure}[h]
+  \centering
+  % Original first-draft chart (not yet restyled): panels (b) and (c) need raw per-run logs.
+  \includegraphics[width=\linewidth]{figs/orig_fig5_unrestricted_bargaining.pdf}
+  \caption{Unrestricted bargaining over 204 actions. (a) Efficiency against $\lambda$. (b) Clearing prices on a log scale (bubble size is trades per episode) over the profitable window of Eq.~(\ref{eq:window}). (c) Learning curves at $\lambda = 0$. Medians and IQR over 5 seeds.}
+  \label{fig:unrestricted}
+\end{figure}
+
+\begin{table}[h]
+\centering
+\caption{Unrestricted bargaining. Top: median efficiency. Bottom: percentage of completed trades whose price lies inside the window of Eq.~(\ref{eq:window}), boundary included (``--'' means fewer than one trade per episode).}
+\label{tab:unrestricted}
+\small
+\input{tables/tab_unrestricted.tex}
+\end{table}
+
+\clearpage
+\section{Hidden roles and droughts}
+\label{app:pomdp}
+Here the specialist roles are redrawn every episode and are not shown to the agents. Agent $i$ sees only a 10-dimensional vector: its own inventory, the remaining time, and the partner's current offer. Gathering is also hit by droughts, which follow a two-state Markov chain with stationary drought probability $p_{\text{shock}}$ and mean length $L = 4$ steps. A drought step yields nothing. We compare four PPO agents:
+\begin{itemize}[nosep, leftmargin=1.5em]
+  \item an MLP on the full 25-dimensional state (an upper bound),
+  \item a memoryless MLP on the current observation ($K = 1$),
+  \item an MLP on the last three observation--action pairs ($K = 3$),
+  \item a 64-unit GRU \citep{cho2014learning, hausknecht2015deep} trained by backpropagation through time on minibatches of 6 whole episodes.
+\end{itemize}
+To test whether the hidden state encodes the agent's role, we freeze trained networks and record their 64-dimensional hidden states on 500 training and 500 held-out episodes. We then fit an $L_2$-regularized logistic probe at each time step \citep{alain2017understanding}. In ``zero-cue'' states, the agent's inventory is empty and no offer is pending, so the current input says nothing about its role.
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=\linewidth]{figs/fig_pomdp.pdf}
+  \caption{Hidden roles and droughts. (a) Output relative to rigid 1:1 specialization against drought probability ($\lambda = 0$); the gray line is scripted autarky. (b) The same against $\lambda$ at $p_{\text{shock}} = 0.35$. (c, d) Held-out probe accuracy for the agent's role at each step, in zero-cue states and in all states ($p_{\text{shock}} = 0.35$, $\lambda = 0$). Medians over 5 seeds, with interquartile range shaded.}
+  \label{fig:pomdp}
+\end{figure}
+
+\begin{table}[h]
+\centering
+\caption{Hidden roles and droughts. Output is total houses relative to rigid 1:1 specialization (median over 5 seeds, 1,000 episodes each). Probe accuracy is held-out role accuracy for $t \ge 2$ at $p_{\text{shock}} = 0.35$, $\lambda = 0$ (mean $\pm$ s.d.).}
+\label{tab:pomdp}
+\small
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+& \multicolumn{4}{c}{Output} & \multicolumn{2}{c}{Role probe} \\
+\cmidrule(lr){2-5} \cmidrule(l){6-7}
+Agent & $p_{\text{shock}}{=}0$ & $0.15$ & $0.35$ & $\lambda{=}{-0.5}^\ddagger$ & All states & Zero-cue \\
+\midrule
+Full-state MLP & 1.000 & 1.017 & 1.028 & 1.033 & -- & -- \\
+GRU & 0.980 & 0.968 & 0.915 & 0.955 & 0.854 $\pm$ 0.020 & 0.817 $\pm$ 0.025 \\
+MLP, $K=3$ & 0.983 & 0.939 & 0.897 & 0.960 & 0.813 $\pm$ 0.032 & 0.698 $\pm$ 0.016 \\
+MLP, $K=1$ & 0.962 & 0.938 & 0.910 & 0.931 & 0.792 $\pm$ 0.030 & 0.564 $\pm$ 0.050 \\
+\bottomrule
+\multicolumn{7}{@{}l}{\footnotesize $^\ddagger$At $p_{\text{shock}} = 0.35$. Autarky gives 0.650, 0.726, and 0.767 at $p_{\text{shock}} = 0$, 0.15, and 0.35.}
+\end{tabular}
+\end{table}
+
+\end{document}
