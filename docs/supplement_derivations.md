@@ -1,6 +1,4 @@
-# CARL Appendix / Supplement Reference (Page 4+ Material Only)
-
-> **Usage Rule:** Do **not** paste or paraphrase prose from this file into Pages 1–3 of the main report. All equations, tables, and algorithm specifications below are exclusively for the **Supplement / Appendix (Page 4+)**.
+# CARL Technical Reference: Derivations and Hyperparameters
 
 ---
 
